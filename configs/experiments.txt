@@ -1,0 +1,26 @@
+# group     run_name              train.py arguments
+#
+# core: loss functions, all with AdamW (the course requires at least 3 losses)
+core        clip_fixed            --loss clip --tau 0.01
+core        clip_learnable        --loss clip --tau 0.07 --learnable_tau
+core        dcl                   --loss dcl --tau 0.01
+core        siglip                --loss siglip
+core        sogclr_adamw          --loss sogclr --tau 0.01 --gamma 0.8
+core        isogclr               --loss isogclr --tau 0.01 --rho 2.0
+
+# optim: optimizers, all with SogCLR; sogclr_adamw above is the AdamW row
+# (the course requires at least 2). Learning rates are untuned starting points.
+optim       sogclr_adam           --loss sogclr --optimizer adam
+optim       sogclr_radam          --loss sogclr --optimizer radam
+optim       sogclr_lion           --loss sogclr --optimizer lion
+optim       sogclr_sgd            --loss sogclr --optimizer sgd
+
+# ablation: hyperparameters and candidate improvements (untested ideas)
+ablation    sogclr_gamma0.6       --loss sogclr --gamma 0.6
+ablation    sogclr_gamma0.9       --loss sogclr --gamma 0.9
+ablation    sogclr_tau0.02        --loss sogclr --tau 0.02
+ablation    sogclr_tauanneal      --loss sogclr --tau 0.03 --tau_final 0.01
+ablation    sogclr_slowbackbone   --loss sogclr --lr 5e-4 --backbone_lr_mult 0.2
+ablation    isogclr_rho1          --loss isogclr --rho 1.0
+ablation    isogclr_rho3.5        --loss isogclr --rho 3.5
+ablation    sogclr_basicaug       --loss sogclr --augment basic

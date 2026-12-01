@@ -1,0 +1,245 @@
+#!/usr/bin/env python
+"""Train the dual encoder on the CC3M 100k subset.
+
+Re-running the same command resumes from <output_dir>/last.pt, so a job that hits
+its time limit only needs to be resubmitted.
+
+Outputs in <output_dir>:
+    config.json     arguments of the run
+    log.jsonl       one line per epoch (training stats and, when run, metrics)
+    best.pt         weights with the best validation average (submit this one)
+    final.pt        weights after the last epoch
+    last.pt         full training state for resuming (deleted when training ends)
+"""
+
+import argparse
+import json
+import math
+import os
+import random
+import time
+from pathlib import Path
+
+import numpy as np
+import torch
+from torch.utils.data import DataLoader, Sampler
+from transformers import AutoTokenizer
+
+from clipx import losses, optim
+from clipx.data import CaptionTrainDataset, tokenize
+from clipx.evaluate import amp_context, evaluate_all
+from clipx.model import TEXT_ENCODER, DualEncoder
+
+# Fixed by the project rules.
+BATCH_SIZE = 128
+EPOCHS = 30
+
+# Settings that may differ between the original launch and a resumed one.
+RUNTIME_ARGS = {"data_root", "workers", "output_dir", "log_every", "stop_after_epoch"}
+
+
+def parse_args(argv=None):
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--data_root", default=os.environ.get("DATA_ROOT", "data"))
+    p.add_argument("--output_dir", required=True)
+    p.add_argument("--workers", type=int, default=8)
+    p.add_argument("--seed", type=int, default=42)
+
+    g = p.add_argument_group("loss")
+    g.add_argument("--loss", choices=losses.LOSSES, default="sogclr")
+    g.add_argument("--tau", type=float, default=0.01, help="temperature (initial value if learned)")
+    g.add_argument("--learnable_tau", action="store_true", help="clip only")
+    g.add_argument("--tau_final", type=float, default=None,
+                   help="dcl/sogclr only: cosine-anneal tau from --tau to this value")
+    g.add_argument("--gamma", type=float, default=0.8, help="sogclr/isogclr moving-average weight")
+    g.add_argument("--rho", type=float, default=2.0, help="isogclr")
+    g.add_argument("--eta_tau", type=float, default=1e-4, help="isogclr temperature step size")
+    g.add_argument("--tau_min", type=float, default=0.005, help="isogclr")
+    g.add_argument("--tau_max", type=float, default=0.05, help="isogclr")
+
+    g = p.add_argument_group("optimisation")
+    g.add_argument("--optimizer", choices=tuple(optim.DEFAULTS), default="adamw")
+    g.add_argument("--lr", type=float, default=None, help="default depends on the optimizer")
+    g.add_argument("--weight_decay", type=float, default=None, help="default depends on the optimizer")
+    g.add_argument("--backbone_lr_mult", type=float, default=1.0,
+                   help="lr multiplier for the two pretrained encoders")
+    g.add_argument("--warmup_steps", type=int, default=500)
+    g.add_argument("--min_lr_ratio", type=float, default=0.005)
+    g.add_argument("--augment", choices=("randaug", "basic"), default="randaug")
+
+    g = p.add_argument_group("evaluation and logging")
+    g.add_argument("--eval_every", type=int, default=5, help="0 disables evaluation")
+    g.add_argument("--zs_norm", choices=("imagenet", "clip"), default="imagenet")
+    g.add_argument("--log_every", type=int, default=50)
+
+    g = p.add_argument_group("debugging only; any non-default value makes the run invalid for submission")
+    g.add_argument("--epochs", type=int, default=EPOCHS)
+    g.add_argument("--batch_size", type=int, default=BATCH_SIZE)
+    g.add_argument("--limit_train", type=int, default=0)
+    g.add_argument("--limit_retrieval", type=int, default=0)
+    g.add_argument("--limit_zeroshot", type=int, default=0)
+    g.add_argument("--stop_after_epoch", type=int, default=0, help="exit early to test resuming")
+
+    args = p.parse_args(argv)
+    defaults = optim.DEFAULTS[args.optimizer]
+    if args.lr is None:
+        args.lr = defaults["lr"]
+    if args.weight_decay is None:
+        args.weight_decay = defaults["weight_decay"]
+    if args.tau_final is not None and args.loss not in ("dcl", "sogclr"):
+        p.error("--tau_final only applies to --loss dcl or sogclr")
+    if args.learnable_tau and args.loss != "clip":
+        p.error("--learnable_tau only applies to --loss clip")
+    return args
+
+
+class EpochSampler(Sampler):
+    """Shuffle that depends only on (seed, epoch), so resumed runs see the same batches."""
+
+    def __init__(self, size, seed):
+        self.size, self.seed, self.epoch = size, seed, 0
+
+    def __iter__(self):
+        generator = torch.Generator().manual_seed(self.seed * 1000 + self.epoch)
+        return iter(torch.randperm(self.size, generator=generator).tolist())
+
+    def __len__(self):
+        return self.size
+
+
+def save_atomic(obj, path):
+    tmp = path.with_suffix(".tmp")
+    torch.save(obj, tmp)
+    os.replace(tmp, path)
+
+
+def check_config(args, path):
+    current = {k: v for k, v in vars(args).items() if k not in RUNTIME_ARGS}
+    if path.exists():
+        saved = json.loads(path.read_text())
+        changed = {k: (saved.get(k), v) for k, v in current.items() if saved.get(k) != v}
+        if changed:
+            raise SystemExit(f"{path.parent} was started with different settings (saved, new): {changed}\n"
+                             "Use a new --output_dir.")
+    else:
+        path.write_text(json.dumps(current, indent=2))
+
+
+def main(argv=None):
+    args = parse_args(argv)
+    out = Path(args.output_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    check_config(args, out / "config.json")
+    if (out / "final.pt").exists():
+        print(f"{out} already finished (final.pt exists).")
+        return
+    if args.epochs != EPOCHS or args.batch_size != BATCH_SIZE or args.limit_train:
+        print("WARNING: debug settings in use; this run does not follow the project rules.")
+
+    random.seed(args.seed)
+    np.random.seed(args.seed)
+    torch.manual_seed(args.seed)
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    torch.backends.cudnn.benchmark = True
+
+    dataset = CaptionTrainDataset(args.data_root, args.augment, args.limit_train)
+    sampler = EpochSampler(len(dataset), args.seed)
+    loader = DataLoader(dataset, batch_size=args.batch_size, sampler=sampler, num_workers=args.workers,
+                        pin_memory=device.type == "cuda", drop_last=True,
+                        prefetch_factor=4 if args.workers else None)
+    steps_per_epoch = len(loader)
+    if steps_per_epoch == 0:
+        raise SystemExit("training set is smaller than one batch")
+    total_steps = steps_per_epoch * args.epochs
+    warmup_steps = min(args.warmup_steps, total_steps // 2)
+
+    tokenizer = AutoTokenizer.from_pretrained(TEXT_ENCODER)
+    model = DualEncoder(pretrained=True).to(device)
+    loss_fn = losses.build_loss(args, len(dataset)).to(device)
+    optimizer = optim.build_optimizer(
+        args.optimizer,
+        optim.param_groups(model, loss_fn, args.lr, args.weight_decay, args.backbone_lr_mult))
+    # Loss scaling is only needed for fp16.
+    use_scaler = device.type == "cuda" and not torch.cuda.is_bf16_supported()
+    scaler = torch.amp.GradScaler("cuda", enabled=use_scaler)
+
+    start_epoch, best = 0, -1.0
+    last = out / "last.pt"
+    if last.exists():
+        state = torch.load(last, map_location="cpu", weights_only=True)
+        model.load_state_dict(state["model"])
+        loss_fn.load_state_dict(state["loss"])
+        optimizer.load_state_dict(state["optimizer"])
+        scaler.load_state_dict(state["scaler"])
+        start_epoch, best = state["epoch"], state["best"]
+        print(f"resumed from {last} after epoch {start_epoch}")
+
+    print(f"{len(dataset)} pairs, {steps_per_epoch} steps/epoch, device={device}, loss={args.loss}, "
+          f"optimizer={args.optimizer}, lr={args.lr}")
+
+    for epoch in range(start_epoch, args.epochs):
+        sampler.epoch = epoch
+        # Seed per epoch so worker augmentations do not repeat after a resume.
+        torch.manual_seed(args.seed * 1000 + epoch)
+        if args.tau_final is not None:
+            progress = epoch / max(1, args.epochs - 1)
+            loss_fn.tau = args.tau_final + 0.5 * (args.tau - args.tau_final) * (1 + math.cos(math.pi * progress))
+
+        model.train()
+        running, started = 0.0, time.time()
+        for step, (images, captions, idx) in enumerate(loader):
+            global_step = epoch * steps_per_epoch + step
+            optim.set_lr(optimizer, optim.lr_factor(global_step, total_steps, warmup_steps, args.min_lr_ratio))
+            images = images.to(device, non_blocking=True)
+            idx = idx.to(device, non_blocking=True)
+            tokens = tokenize(tokenizer, captions).to(device)
+
+            with amp_context(device):
+                img, txt = model(images, tokens)
+            loss = loss_fn(img.float(), txt.float(), idx)
+            if not torch.isfinite(loss):
+                raise RuntimeError(f"non-finite loss at epoch {epoch + 1}, step {step}")
+
+            optimizer.zero_grad(set_to_none=True)
+            scaler.scale(loss).backward()
+            scaler.step(optimizer)
+            scaler.update()
+
+            running += loss.item()
+            if args.log_every and step % args.log_every == 0:
+                rate = (time.time() - started) / (step + 1)
+                stats = " ".join(f"{k}={v:.5f}" for k, v in loss_fn.stats().items())
+                print(f"epoch {epoch + 1}/{args.epochs} step {step}/{steps_per_epoch} "
+                      f"loss {loss.item():.4f} lr {optimizer.param_groups[0]['lr']:.2e} "
+                      f"{rate:.3f}s/step {stats}", flush=True)
+
+        record = {"epoch": epoch + 1, "loss": running / steps_per_epoch,
+                  "train_seconds": round(time.time() - started, 1), **loss_fn.stats()}
+
+        final_epoch = epoch + 1 == args.epochs
+        if args.eval_every and ((epoch + 1) % args.eval_every == 0 or final_epoch):
+            metrics = evaluate_all(model, tokenizer, args.data_root, device, args.workers, args.zs_norm,
+                                   args.limit_retrieval, args.limit_zeroshot)
+            record.update(metrics)
+            if metrics["average"] > best:
+                best = metrics["average"]
+                save_atomic({"model": model.state_dict(), "epoch": epoch + 1, "metrics": metrics}, out / "best.pt")
+
+        with open(out / "log.jsonl", "a") as f:
+            f.write(json.dumps(record) + "\n")
+        print(json.dumps(record), flush=True)
+
+        save_atomic({"model": model.state_dict(), "loss": loss_fn.state_dict(),
+                     "optimizer": optimizer.state_dict(), "scaler": scaler.state_dict(),
+                     "epoch": epoch + 1, "best": best}, last)
+        if args.stop_after_epoch and epoch + 1 >= args.stop_after_epoch and not final_epoch:
+            print(f"stopping after epoch {epoch + 1} as requested")
+            return
+
+    save_atomic({"model": model.state_dict(), "epoch": args.epochs}, out / "final.pt")
+    last.unlink(missing_ok=True)
+    print(f"done. best validation average: {best:.3f}")
+
+
+if __name__ == "__main__":
+    main()
