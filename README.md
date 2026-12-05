@@ -18,6 +18,9 @@ zero-shot top-1.
 
 ## Running on HPRC
 
+For the remaining runs, with run counts, time estimates and troubleshooting, follow
+[README_HPRC.md](README_HPRC.md). The steps below are the original first-time setup.
+
 The scripts target **Grace** (A100, `gpu` partition) and use ModuLair, following
 HPRC's Spring 2026
 [environment training](https://hprc.tamu.edu/files/training/2026/Spring/Setting_Up_Coding_Environments_for_HPC.pdf).
@@ -64,23 +67,37 @@ DRY_RUN=1 bash slurm/submit.sh all                       # preview all runs
 bash slurm/submit.sh core                                # 6 loss functions
 bash slurm/submit.sh optim                               # 4 more optimizers
 bash slurm/submit.sh ablation                            # hyperparameters and ideas
+bash slurm/submit.sh followup                            # Adam fix, tau controls, final candidate
+bash slurm/submit.sh seeds                               # second seed: baseline and isogclr
+bash slurm/submit.sh tuning                              # Lion and SGD learning rates
 ```
 
-If a run hits the time limit, submit the same command again: it resumes from the
-last finished epoch. Do not submit a run name that is already queued or running.
-`submit.sh core` includes `sogclr_adamw`, so skip it there if you started it by hand
-and it is still running.
+`train.slurm` asks for 4 hours. If a run hits the time limit, submit the same
+command again: it resumes from the last finished epoch. Do not submit a run name
+that is already queued or running. `submit.sh core` includes `sogclr_adamw`, so
+skip it there if you started it by hand and it is still running. A run that has
+already finished exits at once, so resubmitting a group only reruns what is missing.
 
 ### 5. Results
 
 ```bash
 python scripts/collect_results.py $SCRATCH/clip_project/runs
 python scripts/collect_results.py $SCRATCH/clip_project/runs --latex
+python scripts/collect_results.py $SCRATCH/clip_project/runs --full    # R@5/R@10, top-5, final tau
 sbatch slurm/eval.slurm $SCRATCH/clip_project/runs/<run>/best.pt
+sbatch slurm/eval.slurm $SCRATCH/clip_project/runs/<run>/best.pt --zs_norm clip
 ```
 
 `best.pt` holds `{"model": state_dict}` with the same module names as the course
-codebase. Submit it together with the code.
+codebase. Submit it together with the code. Before submitting, check with
+`eval.slurm` that it reproduces the numbers in its `log.jsonl`.
+
+To plot learning curves locally, copy the logs (small files; `runs/` is gitignored):
+
+```bash
+rsync -av --include '*/' --include 'log.jsonl' --include 'config.json' --exclude '*' \
+  <netid>@grace.hprc.tamu.edu:/scratch/user/<netid>/clip_project/runs/ ./runs/
+```
 
 ## Suggested order
 
@@ -91,6 +108,8 @@ codebase. Submit it together with the code.
 3. Tune the learning rate of each optimizer you report. The defaults in
    `clipx/optim.py` are starting points, so an untuned comparison is not fair.
 4. **ablation**, then combine whatever helped into a final model.
+5. **followup**, **seeds** and **tuning**: controls and repeats that the first
+   results call for (see the comments in `configs/experiments.txt`).
 
 ## Differences from the course codebase
 
@@ -124,6 +143,10 @@ python3 -m venv venv && source venv/bin/activate
 pip install -r requirements.txt
 python -m unittest discover tests
 ```
+
+All training and evaluation for the project runs on HPRC; this is only for
+editing and running the tests. On macOS, pass `--workers 0` to `train.py` and `eval.py`. With worker processes
+the script can hang at exit, waiting on PyTorch's `torch_shm_manager` helper.
 
 ## Report
 

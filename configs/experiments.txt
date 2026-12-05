@@ -24,3 +24,24 @@ ablation    sogclr_slowbackbone   --loss sogclr --lr 5e-4 --backbone_lr_mult 0.2
 ablation    isogclr_rho1          --loss isogclr --rho 1.0
 ablation    isogclr_rho3.5        --loss isogclr --rho 3.5
 ablation    sogclr_basicaug       --loss sogclr --augment basic
+
+# followup: fixes and controls that the first 18 runs call for
+#   sogclr_adam collapsed to chance with L2 0.02 (coupled to the gradient in Adam)
+#   tau 0.03 / 0.05 test whether iSogCLR's gain is just a higher temperature
+#   isogclr_slowbackbone combines the two best changes: candidate final model
+followup    sogclr_adam_wd1e-4    --loss sogclr --optimizer adam --weight_decay 1e-4
+followup    sogclr_tau0.03        --loss sogclr --tau 0.03
+followup    sogclr_tau0.05        --loss sogclr --tau 0.05
+followup    isogclr_slowbackbone  --loss isogclr --rho 2.0 --lr 5e-4 --backbone_lr_mult 0.2
+
+# seeds: the baseline and the current best again with another seed, to measure
+# run-to-run noise. Add a seed of the final model once it is chosen.
+seeds       sogclr_adamw_seed1    --loss sogclr --tau 0.01 --gamma 0.8 --seed 1
+seeds       isogclr_seed1         --loss isogclr --tau 0.01 --rho 2.0 --seed 1
+
+# tuning: learning rates around the untuned defaults (lion 2e-5, sgd 2e-2), so the
+# optimizer comparison is fair
+tuning      sogclr_lion_lr5e-5    --loss sogclr --optimizer lion --lr 5e-5
+tuning      sogclr_lion_lr1e-4    --loss sogclr --optimizer lion --lr 1e-4
+tuning      sogclr_sgd_lr1e-2     --loss sogclr --optimizer sgd --lr 1e-2
+tuning      sogclr_sgd_lr5e-2     --loss sogclr --optimizer sgd --lr 5e-2

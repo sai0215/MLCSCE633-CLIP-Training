@@ -179,8 +179,11 @@ def main(argv=None):
 
     for epoch in range(start_epoch, args.epochs):
         sampler.epoch = epoch
-        # Seed per epoch so worker augmentations do not repeat after a resume.
-        torch.manual_seed(args.seed * 1000 + epoch)
+        # Seed per epoch so a resumed run draws the same augmentations and dropout masks.
+        epoch_seed = args.seed * 1000 + epoch
+        random.seed(epoch_seed)
+        np.random.seed(epoch_seed)
+        torch.manual_seed(epoch_seed)
         if args.tau_final is not None:
             progress = epoch / max(1, args.epochs - 1)
             loss_fn.tau = args.tau_final + 0.5 * (args.tau - args.tau_final) * (1 + math.cos(math.pi * progress))
