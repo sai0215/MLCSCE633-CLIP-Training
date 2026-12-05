@@ -59,13 +59,13 @@ def main():
         print("\\begin{tabular}{llll" + "r" * len(COLUMNS) + "}\n\\hline")
         print(" & ".join(header) + " \\\\\n\\hline")
         for row in table:
-            print(" & ".join(cell.replace("_", "\\_") for cell in row) + " \\\\")
+            print(" & ".join(str(cell).replace("_", "\\_") for cell in row) + " \\\\")
         print("\\hline\n\\end{tabular}")
     else:
         print("| " + " | ".join(header) + " |")
         print("|" + "---|" * len(header))
         for row in table:
-            print("| " + " | ".join(row) + " |")
+            print("| " + " | ".join(map(str, row)) + " |")
 
 
 if __name__ == "__main__":

@@ -5,7 +5,7 @@
 # If the job runs out of time, submit the identical command again to resume.
 #SBATCH --job-name=clip-train
 #SBATCH --output=logs/%x.%j.out
-#SBATCH --time=24:00:00
+#SBATCH --time=04:00:00
 #SBATCH --nodes=1
 #SBATCH --ntasks-per-node=1
 #SBATCH --cpus-per-task=24
