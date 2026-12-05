@@ -8,12 +8,22 @@ collect them. For what the code does, see [README.md](README.md).
 
 | | |
 |---|---|
-| Runs in total | 28, one per line in `configs/experiments.txt` |
-| Finished | 18: groups `core` (6), `optim` (4), `ablation` (8). Results in `results_table.md` |
-| Still to run | 10: groups `followup` (4), `seeds` (2), `tuning` (4) |
+| Runs in total | 33, one per line in `configs/experiments.txt` |
+| Finished | 29 (rounds 1 and 2). Results in `results_table.md` and `results_table_full.md` |
+| Still to run | 4: group `round3` |
 | One run | 30 epochs of about 781 steps (100k pairs, batch 128), validation every 5 epochs |
 | Resources per run | 1 A100 GPU, 24 CPU cores, 180 GB memory |
 | Time limit per job | 4 hours. A run that is cut off continues where it stopped when resubmitted |
+
+| Round | Group | Runs | Status |
+|---|---|---|---|
+| 1 | `core` | 6: loss functions | Finished |
+| 1 | `optim` | 4: more optimizers | Finished |
+| 1 | `ablation` | 8: hyperparameters and ideas | Finished |
+| 2 | `followup` | 5: Adam fix, fixed tau 0.025 / 0.03 / 0.05, `isogclr_slowbackbone` | Finished |
+| 2 | `seeds` | 2: second seed of the baseline and of `isogclr` | Finished |
+| 2 | `tuning` | 4: Lion and SGD learning rates | Finished |
+| 3 | `round3` | 4: final-model candidates, Lion at a lower learning rate | **To run** |
 
 Submit everything from **one HPRC account**. Each account has its own
 `$SCRATCH/clip_project/runs`, and the results script only reads one of them.
@@ -23,15 +33,17 @@ Submit everything from **one HPRC account**. Each account has its own
 | Job | Most it can take | Notes |
 |---|---|---|
 | One training run | 4 h | Includes copying the data to the GPU node and the 6 evaluations |
-| The 10 remaining runs, all at once | about 4 h plus queue wait | Needs 10 free GPUs; the queue and account limits decide how many start together |
-| The 10 remaining runs, one after another | 40 h | Worst case |
-| GPU hours for the 10 runs | 40 | Check the SU balance with `myproject` before submitting |
+| The 4 round-3 runs, all at once | about 4 h plus queue wait | Needs 4 free GPUs; the queue and account limits decide how many start together |
+| The 4 round-3 runs, one after another | 16 h | Worst case |
+| GPU hours for round 3 | 16 | Check the SU balance with `myproject` before submitting |
 | Evaluating one checkpoint | 1 h | `slurm/eval.slurm` |
 | Smoke test | 1 h | Only after a fresh setup or a code change |
 
-These are the job time limits, so they are upper bounds. Two ways to get the real number:
+These are the job time limits, so they are upper bounds. In practice, round 2
+(11 runs) took about 11 hours from the code commit to the results commit, queue
+wait included. Two ways to get exact numbers:
 
-- **From the first 18 runs.** `Elapsed` is the wall time of each job; `TIMEOUT` in
+- **From earlier runs.** `Elapsed` is the wall time of each job; `TIMEOUT` in
   `State` means that job hit the limit and the run needed resubmitting.
 
   ```bash
@@ -42,7 +54,7 @@ These are the job time limits, so they are upper bounds. Two ways to get the rea
   `s/step × 781 × 30 ÷ 3600` is the training time in hours; the data copy and
   six evaluations add some minutes on top. If that comes out above 4 hours, ask
   for more time when submitting:
-  `SBATCH_OPTS="--time=06:00:00" bash slurm/submit.sh followup`.
+  `SBATCH_OPTS="--time=06:00:00" bash slurm/submit.sh round3`.
 
 ## 0. One-time setup (skip if already done on your account)
 
@@ -62,51 +74,41 @@ cd $SCRATCH/clip_project/code
 git pull
 ```
 
-## 2. Check the iSogCLR temperatures (login node, no GPU)
-
-```bash
-source slurm/env.sh && activate_env
-python scripts/collect_results.py $SCRATCH/clip_project/runs --full
-```
-
-Look at the **Final tau** column of the three `isogclr` rows. The `followup` group
-runs plain SogCLR at tau 0.03 and 0.05 to test whether iSogCLR's gain comes from
-a higher temperature. If the iSogCLR values are far from 0.03–0.05, change those
-two lines in `configs/experiments.txt` to the values you see before submitting.
-
-## 3. Submit the remaining runs
+## 2. Submit round 3
 
 Preview the commands first; nothing is submitted:
 
 ```bash
-DRY_RUN=1 bash slurm/submit.sh followup
+DRY_RUN=1 bash slurm/submit.sh round3
 ```
 
-Then submit, most important first. If SUs are short, run `followup` only.
+Then submit all four:
 
 ```bash
-bash slurm/submit.sh followup    # 4 runs
-bash slurm/submit.sh seeds       # 2 runs
-bash slurm/submit.sh tuning      # 4 runs
+bash slurm/submit.sh round3
 ```
 
-What each run is, compared with the baseline `sogclr_adamw` (SogCLR, AdamW, lr
-2e-4, tau 0.01, gamma 0.8, seed 42):
+If SUs are short, submit only the first two, which matter most for the final model:
 
-| Group | Run | What changes | Why |
-|---|---|---|---|
-| followup | `sogclr_adam_wd1e-4` | Adam with weight decay 1e-4 | `sogclr_adam` collapsed to chance with weight decay 0.02 |
-| followup | `sogclr_tau0.03` | tau 0.03 | Is iSogCLR's gain just a higher temperature? |
-| followup | `sogclr_tau0.05` | tau 0.05 | Same question |
-| followup | `isogclr_slowbackbone` | iSogCLR, lr 5e-4, encoders at 0.2× lr | Combines the two best changes; candidate final model |
-| seeds | `sogclr_adamw_seed1` | seed 1 | Run-to-run noise of the baseline |
-| seeds | `isogclr_seed1` | iSogCLR, seed 1 | Run-to-run noise of the current best |
-| tuning | `sogclr_lion_lr5e-5` | Lion, lr 5e-5 | Default 2e-5 looked too low (15.99) |
-| tuning | `sogclr_lion_lr1e-4` | Lion, lr 1e-4 | Same |
-| tuning | `sogclr_sgd_lr1e-2` | SGD, lr 1e-2 | Brackets the untuned default 2e-2 |
-| tuning | `sogclr_sgd_lr5e-2` | SGD, lr 5e-2 | Same |
+```bash
+sbatch --job-name=isogclr_sgd_lr5e-2 slurm/train.slurm isogclr_sgd_lr5e-2 --loss isogclr --rho 2.0 --optimizer sgd --lr 5e-2
+sbatch --job-name=isogclr_slowbackbone_seed1 slurm/train.slurm isogclr_slowbackbone_seed1 --loss isogclr --rho 2.0 --lr 5e-4 --backbone_lr_mult 0.2 --seed 1
+```
 
-## 4. Watch the jobs
+| Run | What it is | Why |
+|---|---|---|
+| `isogclr_sgd_lr5e-2` | iSogCLR trained with SGD at lr 5e-2 | Combines the two best runs so far: `isogclr_slowbackbone` (18.86) and `sogclr_sgd_lr5e-2` (18.82) |
+| `isogclr_slowbackbone_seed1` | The current best, with seed 1 | Checks that 18.86 holds before it is submitted. A second seed has moved the average by 0.1–0.2 so far |
+| `sogclr_sgd_lr1e-1` | SogCLR with SGD at lr 1e-1 | SGD improved at every learning rate tried: 15.05 (1e-2), 17.11 (2e-2), 18.82 (5e-2) |
+| `sogclr_lion_lr1e-5` | SogCLR with Lion at lr 1e-5 | Lion got worse as its learning rate went up: 15.99 (2e-5), 10.29 (5e-5), 0.05 (1e-4) |
+
+`sogclr_sgd_lr1e-1` may diverge, in which case its log stops with `non-finite
+loss`. That is a result, not a bug: it marks the upper end of SGD's learning rate.
+
+Every earlier group has finished. Its runs, and the reason for each, are
+commented in `configs/experiments.txt`.
+
+## 3. Watch the jobs
 
 ```bash
 squeue --me                                                  # PD = waiting, R = running
@@ -120,7 +122,7 @@ A healthy run prints a line every 50 steps with the loss, learning rate and
 line also has `txt_r1`, `img_r1`, `zeroshot_top1` and `average`. The last line is
 `done. best validation average: …`.
 
-## 5. When something goes wrong
+## 4. When something goes wrong
 
 | What you see | Cause | What to do |
 |---|---|---|
@@ -133,14 +135,14 @@ line also has `txt_r1`, `img_r1`, `zeroshot_top1` and `average`. The last line i
 To resubmit one run, use its line from `configs/experiments.txt`:
 
 ```bash
-sbatch --job-name=sogclr_tau0.05 slurm/train.slurm sogclr_tau0.05 --loss sogclr --tau 0.05
+sbatch --job-name=sogclr_lion_lr1e-5 slurm/train.slurm sogclr_lion_lr1e-5 --loss sogclr --optimizer lion --lr 1e-5
 ```
 
 Don't rerun `submit.sh <group>` while any job of that group is still queued or
 running: two jobs would write to the same run directory. Once all of the group's
 jobs have ended it is safe. Finished runs exit at once and the rest continue.
 
-## 6. Collect the results
+## 5. Collect the results
 
 ```bash
 source slurm/env.sh && activate_env
@@ -153,9 +155,11 @@ Runs still in progress appear with their best epoch so far, so check that every
 row of **Best / done** ends in `/ 30` before the table goes into the report. Then
 commit and push the tables, or copy them to your laptop.
 
-## 7. Pick and check the final model
+## 6. Pick and check the final model
 
-The final model is `best.pt` of the run with the highest **Average**. Before
+The final model is `best.pt` of the run with the highest **Average**. The current
+candidate is `isogclr_slowbackbone` (18.86). Switch only if a round-3 run beats it
+by more than about 0.3; smaller gaps are within seed-to-seed noise. Before
 submitting it, evaluate it on its own. The first command should reproduce the
 numbers in its `log.jsonl`; the second shows how much ImageNet changes with CLIP
 normalisation, since the graders may preprocess differently:
@@ -166,7 +170,7 @@ sbatch slurm/eval.slurm $SCRATCH/clip_project/runs/<run>/best.pt --zs_norm clip
 ```
 
 Results are in `logs/clip-eval.<jobid>.out`. If the final model is a run without
-a second seed, add a `--seed 1` line for it to the `seeds` group and submit it.
+a second seed, add a `--seed 1` line for it to `configs/experiments.txt` and submit it.
 
 ## Where things are
 

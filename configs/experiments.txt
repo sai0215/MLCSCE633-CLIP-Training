@@ -27,9 +27,11 @@ ablation    sogclr_basicaug       --loss sogclr --augment basic
 
 # followup: fixes and controls that the first 18 runs call for
 #   sogclr_adam collapsed to chance with L2 0.02 (coupled to the gradient in Adam)
-#   tau 0.03 / 0.05 test whether iSogCLR's gain is just a higher temperature
+#   tau 0.025 / 0.03 / 0.05 test whether iSogCLR's gain is just a higher temperature
+#   (0.025 was added after the learned temperatures turned out to be about 0.026)
 #   isogclr_slowbackbone combines the two best changes: candidate final model
 followup    sogclr_adam_wd1e-4    --loss sogclr --optimizer adam --weight_decay 1e-4
+followup    sogclr_tau0.025       --loss sogclr --tau 0.025
 followup    sogclr_tau0.03        --loss sogclr --tau 0.03
 followup    sogclr_tau0.05        --loss sogclr --tau 0.05
 followup    isogclr_slowbackbone  --loss isogclr --rho 2.0 --lr 5e-4 --backbone_lr_mult 0.2
@@ -45,3 +47,13 @@ tuning      sogclr_lion_lr5e-5    --loss sogclr --optimizer lion --lr 5e-5
 tuning      sogclr_lion_lr1e-4    --loss sogclr --optimizer lion --lr 1e-4
 tuning      sogclr_sgd_lr1e-2     --loss sogclr --optimizer sgd --lr 1e-2
 tuning      sogclr_sgd_lr5e-2     --loss sogclr --optimizer sgd --lr 5e-2
+
+# round3: after the 29 runs above (best: isogclr_slowbackbone 18.86, sogclr_sgd_lr5e-2 18.82)
+#   isogclr_sgd_lr5e-2         combines the two best runs: iSogCLR with SGD at 5e-2
+#   isogclr_slowbackbone_seed1 second seed of the current best, before it is submitted
+#   sogclr_sgd_lr1e-1          SGD improved at every lr tried (1e-2, 2e-2, 5e-2)
+#   sogclr_lion_lr1e-5         Lion got worse as lr went up (2e-5, 5e-5, 1e-4), so go lower
+round3      isogclr_sgd_lr5e-2          --loss isogclr --rho 2.0 --optimizer sgd --lr 5e-2
+round3      isogclr_slowbackbone_seed1  --loss isogclr --rho 2.0 --lr 5e-4 --backbone_lr_mult 0.2 --seed 1
+round3      sogclr_sgd_lr1e-1           --loss sogclr --optimizer sgd --lr 1e-1
+round3      sogclr_lion_lr1e-5          --loss sogclr --optimizer lion --lr 1e-5

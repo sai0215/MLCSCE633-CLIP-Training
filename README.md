@@ -70,6 +70,7 @@ bash slurm/submit.sh ablation                            # hyperparameters and i
 bash slurm/submit.sh followup                            # Adam fix, tau controls, final candidate
 bash slurm/submit.sh seeds                               # second seed: baseline and isogclr
 bash slurm/submit.sh tuning                              # Lion and SGD learning rates
+bash slurm/submit.sh round3                              # final-model candidates, Lion lr 1e-5
 ```
 
 `train.slurm` asks for 4 hours. If a run hits the time limit, submit the same
@@ -110,6 +111,7 @@ rsync -av --include '*/' --include 'log.jsonl' --include 'config.json' --exclude
 4. **ablation**, then combine whatever helped into a final model.
 5. **followup**, **seeds** and **tuning**: controls and repeats that the first
    results call for (see the comments in `configs/experiments.txt`).
+6. **round3**: candidates for the final model and a second seed of the current best.
 
 ## Differences from the course codebase
 
