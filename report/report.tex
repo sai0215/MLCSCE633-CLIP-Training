@@ -89,7 +89,9 @@ for the course SogCLR baseline, a 19\% relative improvement. Discriminative lear
 rates (slower pretrained encoders, faster projection heads) add 0.8--1.3 points with
 AdamW but do not help on top of SGD. Finally, we propose warm-starting iSogCLR's
 temperatures. The warm start ties on the average, but it shows that the learned
-temperatures are limited by how few updates they receive, not converged.
+temperatures are limited by how few updates they receive, not converged. Averaging the
+weights of runs trained with different temperature settings lifts every blend above
+its ingredients, to 19.86.
 \end{abstract}
 
 \section{Introduction}
@@ -130,6 +132,10 @@ contributions are:
         the average, but it shows that each per-sample temperature, which receives only
         30 updates, ends at its starting value plus a nearly fixed rise rather than at a
         converged value.
+  \item Temperature-diverse weight averaging (TDWA, Section~\ref{sec:tdwa}): averaging
+        runs that differ only in their temperature setting raises every blend above its
+        ingredients (up to 19.86) and keeps most of each ingredient's strength, without
+        further training.
 \end{itemize}
 
 \section{Related Work}
@@ -213,6 +219,7 @@ project description). Differentiating $\tau_i \log(\varepsilon + g_i(\tau_i)) +
 \rho\tau_i$ gives the temperature gradient
 \begin{equation}
   \frac{\partial}{\partial \tau_i} = \log u_i + \rho - \sum_{j\ne i} w_{ij}\,\frac{d_{ij}}{\tau_i},
+  \label{eq:isogclr-grad}
 \end{equation}
 with the moving average $u_i$ in place of $g_i$. We smooth it with momentum
 ($\beta = 0.9$), take a step of size $\eta = 10^{-4}$ and clip $\tau_i$ to
@@ -251,6 +258,34 @@ times its smoothed gradient. Because the learned temperatures end well above 0.0
 (Section~\ref{sec:temp}), they spend most of training below the level they finally
 reach. We instead initialize every $\tau_i$ at the level iSogCLR learned in our earlier
 runs: 0.02 with SGD and 0.025 with AdamW. Nothing else changes.
+
+\paragraph{Temperature-diverse weight averaging (TDWA, ours).} Runs that differ only in
+how the temperature is set reach similar averages through different trade-offs: lower
+temperatures favour image-to-text retrieval, higher ones text-to-image retrieval and
+ImageNet (Sections~\ref{sec:temp} and~\ref{sec:warm}). TDWA combines such runs into a
+single network by averaging their weights, following model
+soups~\citep{wortsman2022soups}. Let $\theta^{(1)},\dots,\theta^{(K)}$ be the weights of
+$K$ runs that share the pretrained encoders and the random seed, and therefore the
+initialization of the projection heads and the order of the training data, and that
+differ only in their temperature configuration $\mathcal{T}_k$ (fixed, learned per
+sample, or warm-started). TDWA returns
+\begin{equation}
+  \theta_{\mathrm{TDWA}} = \sum_{k=1}^{K} \alpha_k\, \theta^{(k)},
+  \qquad \alpha_k \ge 0, \qquad \sum_{k=1}^{K} \alpha_k = 1,
+  \label{eq:tdwa}
+\end{equation}
+with uniform weights $\alpha_k = 1/K$ as the main recipe, fixed before evaluation.
+BatchNorm running means and variances are averaged in the same way, and integer
+counters are copied from the first model. Stochastic weight
+averaging~\citep{izmailov2018swa} recomputes these statistics on training data; we did
+not need to, because the averaged models evaluate without loss
+(Section~\ref{sec:tdwa}). Unlike an ensemble of the $K$ models' outputs, the result is one network with
+the inference cost of a single model. Our main recipe uses $K = 3$ runs trained with SGD at
+learning rate $5\times10^{-2}$: (A) iSogCLR from $\tau_i = 0.01$, our final model; (B)
+iSogCLR warm-started at $\tau_i = 0.02$; and (C) SogCLR with a fixed $\tau = 0.02$. We
+also blend A and B alone with $\alpha_A \in \{\nicefrac{1}{4}, \nicefrac{1}{2},
+\nicefrac{3}{4}\}$. Because each blend combines the training of two or three 30-epoch
+runs, we report TDWA as an analysis and do not submit it as our final model.
 
 \paragraph{Final model.} iSogCLR combined with each of the two strongest single changes
 to the SogCLR baseline, SGD at its best learning rate and DLR with AdamW; then with both
@@ -653,9 +688,69 @@ updates of size $\eta = 10^{-4}$ means an average gradient of about $-3$, so the
 temperatures are still being pushed upwards when training ends. Their final values are
 set by where they started and by how far 30 small steps can carry them, not by a minimum
 of the iSogCLR objective. The temperatures iSogCLR reports at this scale should
-therefore be read as points on a trajectory rather than as learned optima. The natural
-next step, which we did not run, is a larger $\eta$ that lets the temperatures converge
-within 30 epochs.
+therefore be read as points on a trajectory rather than as learned optima: to first
+order the final temperature is $\tau_i^{(0)} + 30\,\eta\,|\bar g|$, which with
+$|\bar g| \approx 3$ predicts the 0.019--0.020 we observe with SGD.
+
+A larger $\eta$ would not simply fix this. With $u_i$ replaced by its mini-batch
+estimate, the gradient in Equation~(\ref{eq:isogclr-grad}) equals
+$\rho - \log(m-1) + H(w_i)$, where $H(w_i)$ is the entropy of anchor $i$'s weights over
+its $m-1 = 127$ negatives. It vanishes only when $H(w_i) = \log(m-1) - \rho$, that is,
+when the weight is spread over about $127\,e^{-2} \approx 17$ negatives. An average
+gradient near $-3$ means $H(w_i)$ is close to zero: almost all of the weight sits on one
+or two of the hardest negatives, and reaching the resting point would require much
+hotter temperatures, possibly above the cap of 0.05. Our runs show that hotter
+temperatures hurt: the warm-started model, which ends at 0.030, loses image-to-text
+recall, and a fixed $\tau = 0.05$ scores 16.33. A converged iSogCLR with $\rho = 2$
+would therefore likely end too hot. At this scale its benefit comes from the
+temperature level its 30 updates happen to reach, which a fixed $\tau = 0.02$ matches
+(19.58 against 19.63 over two seeds).
+
+\subsection{Temperature-diverse weight averaging}
+\label{sec:tdwa}
+
+\begin{table}[t]
+  \caption{Temperature-diverse weight averaging (Eq.~\ref{eq:tdwa}) of three SGD runs
+  that share the seed. The ingredients are the checkpoints each run saved as its best
+  (epoch 30), with their training-time scores; evaluated on its own, A scores 19.67.
+  Every blend we evaluated is listed. Validation metrics (\%).}
+  \label{tab:tdwa}
+  \centering
+  \small
+  \begin{tabular}{lcccc}
+    \toprule
+    Model & I2T R@1 & T2I R@1 & IN top-1 & Average \\
+    \midrule
+    A: iSogCLR, $\tau_i$ from 0.01 (final model) & 17.92 & 11.53 & 29.60 & 19.68 \\
+    B: iSogCLR, $\tau_i$ from 0.02 (warm start)  & 16.76 & 11.82 & 30.32 & 19.63 \\
+    C: SogCLR, fixed $\tau = 0.02$               & 17.38 & 11.73 & 29.63 & 19.58 \\
+    \midrule
+    TDWA of A, B, C, $\alpha = (\nicefrac{1}{3}, \nicefrac{1}{3}, \nicefrac{1}{3})$ & 17.74 & 11.77 & 30.04 & 19.85 \\
+    TDWA of A, B, $\alpha = (\nicefrac{3}{4}, \nicefrac{1}{4})$ & 17.74 & 11.70 & 29.89 & 19.78 \\
+    TDWA of A, B, $\alpha = (\nicefrac{1}{2}, \nicefrac{1}{2})$ & 17.72 & 11.75 & 30.12 & \textbf{19.86} \\
+    TDWA of A, B, $\alpha = (\nicefrac{1}{4}, \nicefrac{3}{4})$ & 17.32 & 11.79 & 30.21 & 19.77 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Table~\ref{tab:tdwa} lists every blend we evaluated. All four averaged models score
+above each of their ingredients. The uniform three-way average, our main recipe, reaches
+19.85, and the equal blend of A and B 19.86: 0.17--0.18 above the final model and about
+0.2 above the mean of their ingredients. The gain is below our seed-noise threshold of
+0.4, so on its own it is not conclusive, but it is consistent: every blend improves, and
+the average peaks at the equal blend and falls off evenly towards either ingredient
+(19.78 and 19.77).
+
+The averaged models combine the ingredients' strengths rather than splitting the
+difference. A is the strongest at image-to-text retrieval, B at text-to-image retrieval
+and ImageNet. The equal blend of A and B keeps 83\% of A's lead on image-to-text R@1
+(17.72, against 17.92 and 16.76), and 75\% and 72\% of B's leads on text-to-image R@1
+(11.75) and ImageNet top-1 (30.12), where averaging their scores would keep 50\% of
+each. Adding C changes little (19.85 against 19.86), as expected: its fixed temperature
+of 0.02 is the level A ends at. That plain averaging works at all is itself
+informative: although the runs follow different temperature settings for 30 epochs, the
+straight line between A and B shows no loss barrier at the three points we evaluated,
+and even their averaged BatchNorm statistics remain valid.
 
 \paragraph{Limitations.} Most configurations were run with a single seed; the final
 model has two (19.68 and 19.58). Both the checkpoint (best of six) and the configuration
@@ -679,8 +774,12 @@ average of 19.68 (19.63 over two seeds) against the course baseline's 16.55. Giv
 pretrained encoders a lower learning rate than the new projection heads is worth 0.8 to
 1.3 points with AdamW but nothing on top of SGD, so a gain measured with one optimizer
 need not carry over to another. Finally, our temperature warm start ties on the average
-and shows that iSogCLR's temperatures are still rising when training ends, which makes a
-larger temperature step size the most promising next experiment.
+and shows that iSogCLR's temperatures are still rising when training ends: their final
+values are set by the 30 updates each one receives, while the objective's resting point
+lies at temperatures our runs already show to be too hot. Averaging the weights of runs
+trained with different temperature settings (TDWA) raises every blend above its
+ingredients, to 19.86, without further training; the gain is consistent but below our
+noise threshold.
 
 \section*{Team member contributions}
 
