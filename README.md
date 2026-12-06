@@ -71,6 +71,7 @@ bash slurm/submit.sh followup                            # Adam fix, tau control
 bash slurm/submit.sh seeds                               # second seed: baseline and isogclr
 bash slurm/submit.sh tuning                              # Lion and SGD learning rates
 bash slurm/submit.sh round3                              # final-model candidates, Lion lr 1e-5
+bash slurm/submit.sh round4                              # SGD + DLR, temperature warm start, seeds
 ```
 
 `train.slurm` asks for 4 hours. If a run hits the time limit, submit the same
@@ -112,6 +113,9 @@ rsync -av --include '*/' --include 'log.jsonl' --include 'config.json' --exclude
 5. **followup**, **seeds** and **tuning**: controls and repeats that the first
    results call for (see the comments in `configs/experiments.txt`).
 6. **round3**: candidates for the final model and a second seed of the current best.
+7. **round4**: changes on top of the best model (discriminative learning rates with
+   SGD, a temperature warm start for iSogCLR, both), its second seed, and checks of
+   the warm start and the temperature finding.
 
 ## Differences from the course codebase
 

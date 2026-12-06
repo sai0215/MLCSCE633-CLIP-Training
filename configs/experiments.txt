@@ -57,3 +57,25 @@ round3      isogclr_sgd_lr5e-2          --loss isogclr --rho 2.0 --optimizer sgd
 round3      isogclr_slowbackbone_seed1  --loss isogclr --rho 2.0 --lr 5e-4 --backbone_lr_mult 0.2 --seed 1
 round3      sogclr_sgd_lr1e-1           --loss sogclr --optimizer sgd --lr 1e-1
 round3      sogclr_lion_lr1e-5          --loss sogclr --optimizer lion --lr 1e-5
+
+# Round 4: seven runs around the best model, isogclr_sgd_lr5e-2 (19.68).
+#   isogclr_sgd_dlr          stacks the third gain: our discriminative learning rates, with the same
+#                            multipliers as with AdamW (heads 2.5x, encoders 0.5x the base lr 5e-2),
+#                            so heads 1.25e-1 and encoders 2.5e-2
+#   isogclr_sgd_tauwarm      temperature warm start (our idea): every tau_i is updated only when its
+#                            sample is in the batch, 30 times in all, so the temperatures climb slowly
+#                            from 0.01. Start them at 0.02, where isogclr_sgd_lr5e-2 ended
+#   isogclr_sgd_dlr_tauwarm  both changes together: the candidate for the best score
+#   isogclr_sgd_lr5e-2_seed1 second seed of the current best, the only top model with one seed
+#   isogclr_tauwarm          the warm start with AdamW, starting at 0.025, where isogclr ended:
+#                            does the idea work with a second optimizer?
+#   sogclr_sgd_tau0.02       does a fixed higher temperature also recover iSogCLR's gain under SGD,
+#                            as it did with AdamW?
+#   sogclr_lion_lr5e-6       Lion was still improving as its lr fell (1e-5: 16.56); find its peak
+round4      isogclr_sgd_dlr             --loss isogclr --rho 2.0 --optimizer sgd --lr 1.25e-1 --backbone_lr_mult 0.2
+round4      isogclr_sgd_tauwarm         --loss isogclr --rho 2.0 --optimizer sgd --lr 5e-2 --tau 0.02
+round4      isogclr_sgd_dlr_tauwarm     --loss isogclr --rho 2.0 --optimizer sgd --lr 1.25e-1 --backbone_lr_mult 0.2 --tau 0.02
+round4      isogclr_sgd_lr5e-2_seed1    --loss isogclr --rho 2.0 --optimizer sgd --lr 5e-2 --seed 1
+round4      isogclr_tauwarm             --loss isogclr --rho 2.0 --tau 0.025
+round4      sogclr_sgd_tau0.02          --loss sogclr --optimizer sgd --lr 5e-2 --tau 0.02
+round4      sogclr_lion_lr5e-6          --loss sogclr --optimizer lion --lr 5e-6

@@ -8,9 +8,9 @@ collect them. For what the code does, see [README.md](README.md).
 
 | | |
 |---|---|
-| Runs in total | 33, one per line in `configs/experiments.txt` |
-| Finished | 29 (rounds 1 and 2). Results in `results_table.md` and `results_table_full.md` |
-| Still to run | 4: group `round3` |
+| Runs in total | 40, one per line in `configs/experiments.txt` |
+| Finished | 33 (rounds 1 to 3). Results in `results_table.md` and `results_table_full.md` |
+| Still to run | 7: group `round4` |
 | One run | 30 epochs of about 781 steps (100k pairs, batch 128), validation every 5 epochs |
 | Resources per run | 1 A100 GPU, 24 CPU cores, 180 GB memory |
 | Time limit per job | 4 hours. A run that is cut off continues where it stopped when resubmitted |
@@ -23,7 +23,8 @@ collect them. For what the code does, see [README.md](README.md).
 | 2 | `followup` | 5: Adam fix, fixed tau 0.025 / 0.03 / 0.05, `isogclr_slowbackbone` | Finished |
 | 2 | `seeds` | 2: second seed of the baseline and of `isogclr` | Finished |
 | 2 | `tuning` | 4: Lion and SGD learning rates | Finished |
-| 3 | `round3` | 4: final-model candidates, Lion at a lower learning rate | **To run** |
+| 3 | `round3` | 4: final-model candidates, Lion at a lower learning rate | Finished |
+| 4 | `round4` | 7: changes on top of the best model `isogclr_sgd_lr5e-2`, its second seed, checks of our warm-start idea, Lion's peak | **To run** |
 
 Submit everything from **one HPRC account**. Each account has its own
 `$SCRATCH/clip_project/runs`, and the results script only reads one of them.
@@ -33,9 +34,9 @@ Submit everything from **one HPRC account**. Each account has its own
 | Job | Most it can take | Notes |
 |---|---|---|
 | One training run | 4 h | Includes copying the data to the GPU node and the 6 evaluations |
-| The 4 round-3 runs, all at once | about 4 h plus queue wait | Needs 4 free GPUs; the queue and account limits decide how many start together |
-| The 4 round-3 runs, one after another | 16 h | Worst case |
-| GPU hours for round 3 | 16 | Check the SU balance with `myproject` before submitting |
+| The 7 round-4 runs | about 2–4 h | Round 3's 4 runs finished in about 2 h, all at once. If only 4 GPUs run at a time, round 4 takes two waves |
+| The 7 round-4 runs, one after another | 28 h | Worst case, if every run hits the limit |
+| GPU hours for round 4 | about 14 (28 at most) | Check the SU balance with `myproject` before submitting |
 | Evaluating one checkpoint | 1 h | `slurm/eval.slurm` |
 | Smoke test | 1 h | Only after a fresh setup or a code change |
 
@@ -54,7 +55,7 @@ wait included. Two ways to get exact numbers:
   `s/step × 781 × 30 ÷ 3600` is the training time in hours; the data copy and
   six evaluations add some minutes on top. If that comes out above 4 hours, ask
   for more time when submitting:
-  `SBATCH_OPTS="--time=06:00:00" bash slurm/submit.sh round3`.
+  `SBATCH_OPTS="--time=06:00:00" bash slurm/submit.sh round4`.
 
 ## 0. One-time setup (skip if already done on your account)
 
@@ -74,36 +75,48 @@ cd $SCRATCH/clip_project/code
 git pull
 ```
 
-## 2. Submit round 3
+## 2. Submit round 4
 
 Preview the commands first; nothing is submitted:
 
 ```bash
-DRY_RUN=1 bash slurm/submit.sh round3
+DRY_RUN=1 bash slurm/submit.sh round4
 ```
 
-Then submit all four:
+Then submit all seven:
 
 ```bash
-bash slurm/submit.sh round3
+bash slurm/submit.sh round4
 ```
 
-If SUs are short, submit only the first two, which matter most for the final model:
+If SUs are short, submit the four that matter most, in this order:
 
 ```bash
-sbatch --job-name=isogclr_sgd_lr5e-2 slurm/train.slurm isogclr_sgd_lr5e-2 --loss isogclr --rho 2.0 --optimizer sgd --lr 5e-2
-sbatch --job-name=isogclr_slowbackbone_seed1 slurm/train.slurm isogclr_slowbackbone_seed1 --loss isogclr --rho 2.0 --lr 5e-4 --backbone_lr_mult 0.2 --seed 1
+sbatch --job-name=isogclr_sgd_dlr slurm/train.slurm isogclr_sgd_dlr --loss isogclr --rho 2.0 --optimizer sgd --lr 1.25e-1 --backbone_lr_mult 0.2
+sbatch --job-name=isogclr_sgd_tauwarm slurm/train.slurm isogclr_sgd_tauwarm --loss isogclr --rho 2.0 --optimizer sgd --lr 5e-2 --tau 0.02
+sbatch --job-name=isogclr_sgd_lr5e-2_seed1 slurm/train.slurm isogclr_sgd_lr5e-2_seed1 --loss isogclr --rho 2.0 --optimizer sgd --lr 5e-2 --seed 1
+sbatch --job-name=isogclr_tauwarm slurm/train.slurm isogclr_tauwarm --loss isogclr --rho 2.0 --tau 0.025
 ```
+
+The starting point is the best model so far, `isogclr_sgd_lr5e-2` (19.68: iSogCLR
+trained with SGD at lr 5e-2). The **temperature warm start** is our own idea:
+iSogCLR updates each sample's temperature only when that sample is in the batch,
+30 times over training, so the temperatures climb slowly from 0.01. Our results
+show that a temperature of 0.02–0.03 is what helps, so the warm start begins there.
 
 | Run | What it is | Why |
 |---|---|---|
-| `isogclr_sgd_lr5e-2` | iSogCLR trained with SGD at lr 5e-2 | Combines the two best runs so far: `isogclr_slowbackbone` (18.86) and `sogclr_sgd_lr5e-2` (18.82) |
-| `isogclr_slowbackbone_seed1` | The current best, with seed 1 | Checks that 18.86 holds before it is submitted. A second seed has moved the average by 0.1–0.2 so far |
-| `sogclr_sgd_lr1e-1` | SogCLR with SGD at lr 1e-1 | SGD improved at every learning rate tried: 15.05 (1e-2), 17.11 (2e-2), 18.82 (5e-2) |
-| `sogclr_lion_lr1e-5` | SogCLR with Lion at lr 1e-5 | Lion got worse as its learning rate went up: 15.99 (2e-5), 10.29 (5e-5), 0.05 (1e-4) |
+| `isogclr_sgd_dlr` | Best model + discriminative learning rates: heads 1.25e-1, encoders 2.5e-2 | Our slower-encoders, faster-heads change added 0.8 with AdamW on SogCLR and 1.3 on iSogCLR. Same multipliers as with AdamW: heads 2.5x the base lr, encoders 0.5x |
+| `isogclr_sgd_tauwarm` | Best model + warm start: temperatures start at 0.02, where its run ended | Tests the warm start on the best model |
+| `isogclr_sgd_dlr_tauwarm` | Best model + both changes | The candidate for the highest score |
+| `isogclr_sgd_lr5e-2_seed1` | Best model, seed 1 | It is the only top model with a single seed. Shows 19.68 is not luck |
+| `isogclr_tauwarm` | iSogCLR with AdamW + warm start at 0.025, where that run ended | Does the warm start work with a second optimizer? |
+| `sogclr_sgd_tau0.02` | SogCLR with SGD at a fixed temperature of 0.02 | With AdamW, a fixed higher temperature recovered most of iSogCLR's gain. Does that hold with SGD? |
+| `sogclr_lion_lr5e-6` | SogCLR with Lion at lr 5e-6 | Lion was still improving as its lr fell (16.56 at 1e-5). Finds its peak |
 
-`sogclr_sgd_lr1e-1` may diverge, in which case its log stops with `non-finite
-loss`. That is a result, not a bug: it marks the upper end of SGD's learning rate.
+The two `dlr` runs train the heads at 1.25e-1. If a log stops with `non-finite
+loss`, the learning rate is too high. That is a result, not a bug: report it as
+diverged.
 
 Every earlier group has finished. Its runs, and the reason for each, are
 commented in `configs/experiments.txt`.
@@ -158,19 +171,31 @@ commit and push the tables, or copy them to your laptop.
 ## 6. Pick and check the final model
 
 The final model is `best.pt` of the run with the highest **Average**. The current
-candidate is `isogclr_slowbackbone` (18.86). Switch only if a round-3 run beats it
-by more than about 0.3; smaller gaps are within seed-to-seed noise. Before
-submitting it, evaluate it on its own. The first command should reproduce the
-numbers in its `log.jsonl`; the second shows how much ImageNet changes with CLIP
-normalisation, since the graders may preprocess differently:
+candidate is `isogclr_sgd_lr5e-2` (19.68). Switch to a round-4 run if it scores
+higher. A gain under about 0.4 is within seed-to-seed noise, but the higher run
+is still the better pick. Before submitting it, evaluate it on its own. The
+first command should reproduce the numbers in its `log.jsonl`; the second shows
+how much ImageNet changes with CLIP normalisation, since the graders may
+preprocess differently:
 
 ```bash
 sbatch slurm/eval.slurm $SCRATCH/clip_project/runs/<run>/best.pt
 sbatch slurm/eval.slurm $SCRATCH/clip_project/runs/<run>/best.pt --zs_norm clip
 ```
 
-Results are in `logs/clip-eval.<jobid>.out`. If the final model is a run without
-a second seed, add a `--seed 1` line for it to `configs/experiments.txt` and submit it.
+Results are in `logs/clip-eval.<jobid>.out`.
+
+For the report, also print how the learned temperatures moved during training.
+This shows how slowly they climb, which is the reason for the warm start. Send
+the output along with the tables:
+
+```bash
+for r in isogclr isogclr_tauwarm isogclr_sgd_lr5e-2 isogclr_sgd_tauwarm isogclr_sgd_dlr isogclr_sgd_dlr_tauwarm; do
+  echo "== $r"
+  python -c "import json,sys; [print(d['epoch'], round(d['tau_img'],4), round(d['tau_txt'],4)) for d in map(json.loads, open(sys.argv[1]))]" \
+    $SCRATCH/clip_project/runs/$r/log.jsonl
+done
+```
 
 ## Where things are
 

@@ -1,0 +1,594 @@
+\documentclass{article}
+
+% Build: cd report && tectonic report.tex   (or pdflatex + bibtex)
+\usepackage[preprint]{neurips_2023}
+
+\usepackage[T1]{fontenc}
+\usepackage{url}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{nicefrac}
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage{pgfplots}
+\usepgfplotslibrary{groupplots}
+\pgfplotsset{compat=1.18}
+\usepackage{hyperref}
+\definecolor{linkblue}{HTML}{1757AC}
+\hypersetup{colorlinks=true, linkcolor=linkblue, citecolor=linkblue, urlcolor=linkblue}
+
+\makeatletter
+\renewcommand{\@noticestring}{CSCE 633 Machine Learning, Fall 2026, Texas A\&M University.}
+\makeatother
+
+% Red notes for what is still missing. Remove every \todo before submitting.
+\newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
+
+% Chart colours (reference palette) and text inks
+\definecolor{series1}{HTML}{257DE0}
+\definecolor{series2}{HTML}{F47230}
+\definecolor{inkprimary}{HTML}{191919}
+\definecolor{inksecondary}{HTML}{666666}
+\definecolor{gridgray}{HTML}{E3E3E3}
+\definecolor{rulegray}{HTML}{9C9C9C}
+
+\pgfplotsset{
+  reportaxis/.style={
+    axis x line*=bottom, axis y line*=left,
+    axis line style={gridgray},
+    ymajorgrids, grid style={gridgray, line width=0.4pt},
+    tick style={draw=none},
+    tick label style={font=\scriptsize, text=inksecondary},
+    label style={font=\scriptsize, text=inksecondary},
+    title style={font=\small, text=inkprimary},
+    every axis plot/.append style={line width=1.5pt, line join=round, line cap=round},
+  },
+  seriesline/.style={color=#1, mark=*, mark size=2.6pt,
+    mark options={fill=#1, draw=white, line width=0.9pt}},
+  seriesdots/.style={color=#1, only marks, mark=diamond*, mark size=3.6pt,
+    mark options={fill=#1, draw=white, line width=0.9pt}},
+}
+
+\title{Improving Small-Batch CLIP Training:\\Global Contrastive Losses, Temperatures and Learning Rates}
+
+\author{%
+  \todo{Team member 1} \And \todo{Team member 2} \And \todo{Team member 3}\\
+  Department of Computer Science and Engineering, Texas A\&M University
+}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+We train a CLIP-style dual encoder (ResNet-50 and DistilBERT) on a 100k-pair subset of
+CC3M under the course constraints of batch size 128 and 30 epochs, and evaluate COCO
+retrieval and ImageNet zero-shot accuracy. We reimplement five contrastive losses (CLIP
+with fixed and learned temperature, DCL, SigLIP, SogCLR and iSogCLR) and five optimizers
+(AdamW, Adam, RAdam, Lion and SGD), and report 33 training runs that cover losses,
+optimizer learning-rate sweeps, hyperparameter ablations and repeated seeds. The global
+contrastive losses beat every mini-batch loss by 2.2--3.8 points of the course metric.
+Two controlled studies explain where the remaining gains come from. First, iSogCLR learns
+temperatures around 0.026, and a fixed temperature of 0.02--0.03 recovers most of its
+improvement over SogCLR. Second, optimizer rankings depend on the learning rate and on
+how weight decay is applied: Adam with coupled L2 regularization collapses, while SGD
+with a tuned learning rate beats AdamW by 1.8 points. Our final model trains iSogCLR with
+tuned SGD; the gains of the two changes add up almost exactly, and it reaches a
+validation average of 19.68, against 16.55 for the course SogCLR baseline, a 19\%
+relative improvement. Discriminative learning rates (slower pretrained encoders, faster
+projection heads) give a second strong model at 19.06, averaged over two seeds.
+\end{abstract}
+
+\section{Introduction}
+
+CLIP~\citep{radford2021clip} learns aligned image and text embeddings by pulling matched
+image--caption pairs together and pushing mismatched pairs apart. Its mini-batch loss
+contrasts each pair only against the other pairs in the batch, so it works best with very
+large batches: CLIP itself was trained with 32,768 pairs per batch. With small batches
+the mini-batch loss is a poor estimate of the contrast against the whole dataset, and
+accuracy drops. This matters whenever compute is limited, as in this project, where the
+batch size is fixed at 128, training runs for 30 epochs on 100k image--text pairs, and
+the encoders are a pretrained ResNet-50~\citep{he2016resnet} and
+DistilBERT~\citep{sanh2019distilbert}.
+
+The global contrastive loss (GCL) of \citet{yuan2022sogclr} contrasts every pair against
+all negatives in the dataset. SogCLR optimizes it with a per-sample moving average of the
+negative term, so its optimization error does not grow as the batch shrinks.
+iSogCLR~\citep{qiu2023isogclr} additionally learns a separate temperature for every image
+and every text, using a distributionally robust formulation.
+
+This report asks three questions in the small-batch regime. Which loss functions and
+optimizers work, when each is given a fair chance? Which components of the best methods
+produce their gains? And what is the best model we can train within the rules? Our
+contributions are:
+\begin{itemize}
+  \item An implementation of five losses and five optimizers that reproduces the course
+        SogCLR baseline (validation average 17.03 against 16.55 reported by the course),
+        with SogCLR's moving averages kept in the log domain so that the loss stays finite
+        at temperature 0.01 (Section~\ref{sec:method}).
+  \item 33 runs comparing losses, optimizers with learning-rate sweeps,
+        hyperparameter ablations and repeated seeds (Section~\ref{sec:experiments}).
+  \item Two analyses: most of iSogCLR's gain is explained by a higher effective
+        temperature, and optimizer comparisons in this regime are dominated by the
+        learning rate and by how weight decay is applied.
+  \item A final model, iSogCLR trained with SGD at a tuned learning rate, that reaches a
+        validation average of 19.68, and a runner-up, iSogCLR with discriminative
+        learning rates, at 19.06 over two seeds.
+\end{itemize}
+
+\section{Related Work}
+
+\paragraph{Contrastive representation learning.}
+InfoNCE~\citep{oord2018cpc} underlies most contrastive methods. SimCLR~\citep{chen2020simclr}
+draws negatives from large batches, and MoCo~\citep{he2020moco} keeps them in a queue
+encoded by a momentum network. CLIP~\citep{radford2021clip} applies the same idea across
+modalities, with images and captions as two views of one concept, and relies on very
+large batches.
+
+\paragraph{Global objectives and temperatures.}
+SogCLR~\citep{yuan2022sogclr} replaces the mini-batch denominator with per-sample moving
+averages and proves that small batches do not harm convergence of the global objective.
+iSogCLR~\citep{qiu2023isogclr} individualizes the temperature of each anchor through a
+distributionally robust objective. TempNet~\citep{qiu2024tempnet} predicts the
+temperature with a small network, and FastCLIP~\citep{wei2024fastclip} combines
+compositional optimization techniques for CLIP training with limited resources. Our
+experiments measure how much of iSogCLR's benefit comes from per-sample temperatures as
+opposed to a better global temperature.
+
+\paragraph{Alternative losses.}
+Decoupled contrastive learning (DCL)~\citep{yeh2022dcl} removes the positive pair from
+the denominator of InfoNCE. SigLIP~\citep{zhai2023siglip} replaces the softmax with an
+independent sigmoid for every image--text pair, which removes the need for a global
+normalization across the batch.
+
+\paragraph{Optimizers and fine-tuning.}
+Adam~\citep{kingma2015adam} adds weight decay to the gradient as an L2 penalty, while
+AdamW~\citep{loshchilov2019adamw} decouples it from the adaptive update.
+RAdam~\citep{liu2020radam} rectifies the variance of the early adaptive steps,
+Lion~\citep{chen2023lion} updates with the sign of a momentum, and SGD with Nesterov
+momentum~\citep{sutskever2013momentum} remains a strong baseline. For pretrained models,
+discriminative fine-tuning~\citep{howard2018ulmfit} gives different layers different
+learning rates, and LiT~\citep{zhai2022lit} freezes the image tower entirely. Our
+discriminative learning rates sit between full fine-tuning and LiT.
+
+\section{Method}
+\label{sec:method}
+
+\subsection{Model and notation}
+
+The image encoder is an ImageNet-pretrained ResNet-50 from timm~\citep{wightman2019timm},
+and the text encoder is DistilBERT~\citep{wolf2020transformers}, using the \texttt{[CLS]}
+token. Each is followed by a linear projection to 256 dimensions and L2 normalization,
+giving image features $h_i$ and text features $e_i$. For a batch of $m$ pairs, let
+$s_{ij} = h_i^\top e_j$ and $d_{ij} = s_{ij} - s_{ii}$, the margin by which negative
+text $j$ beats the positive for image $i$. The text-to-image quantities are defined
+symmetrically with $s^\top$.
+
+\subsection{Loss functions}
+
+\paragraph{CLIP.} The symmetric cross-entropy over $s_{ij}/\tau$ in both directions, with
+either a fixed $\tau = 0.01$ or a learned $\tau$ initialized at 0.07 and bounded below by
+0.01.
+
+\paragraph{DCL.} The positive is removed from the denominator:
+$\tau \log \frac{1}{m-1}\sum_{j \ne i} \exp(d_{ij}/\tau)$, averaged over anchors and
+summed over both directions, with $\tau = 0.01$.
+
+\paragraph{SigLIP.} $-\frac{1}{m}\sum_{i,j} \log \sigma\big(z_{ij}(t\,s_{ij} + b)\big)$
+with $z_{ij} = 1$ for matched pairs and $-1$ otherwise, and a learned scale $t$
+(initialized at 10) and bias $b$ (initialized at $-10$), following
+\citet{zhai2023siglip}.
+
+\paragraph{SogCLR.} For anchor $i$, the mini-batch estimate of the negative term is
+$g_i = \frac{1}{m-1}\sum_{j\ne i}\exp(d_{ij}/\tau)$. SogCLR keeps a moving average
+$u_i \leftarrow (1-\gamma)\,u_i + \gamma\, g_i$ for every training sample and follows the
+gradient estimator $\frac{\tau}{\varepsilon + u_i}\nabla g_i$ of the project description.
+We implement it as the surrogate loss $\sum_{j\ne i} w_{ij} d_{ij}$ with fixed weights
+$w_{ij} = \exp(d_{ij}/\tau) / \big((m-1)(\varepsilon + u_i)\big)$, whose gradient equals
+the estimator. At $\tau = 0.01$, $d_{ij}/\tau$ ranges over $[-200, 200]$, far outside
+the range where $\exp$ is finite in 32-bit floating point, so we store $\log u_i$ and
+update it with log-sum-exp arithmetic. We use $\gamma = 0.8$, $\tau = 0.01$ and
+$\varepsilon = 10^{-14}$, as in the course code~\citep{course2026codebase}. With
+$\gamma = 1$ and $\varepsilon = 0$, SogCLR's gradient is exactly DCL's.
+
+\paragraph{iSogCLR.} Every image and every text gets its own temperature $\tau_i$,
+initialized at 0.01, and the objective adds $\rho\sum_i \tau_i$ (Equation~(4) of the
+project description). Differentiating $\tau_i \log(\varepsilon + g_i(\tau_i)) +
+\rho\tau_i$ gives the temperature gradient
+\begin{equation}
+  \frac{\partial}{\partial \tau_i} = \log u_i + \rho - \sum_{j\ne i} w_{ij}\,\frac{d_{ij}}{\tau_i},
+\end{equation}
+with the moving average $u_i$ in place of $g_i$. We smooth it with momentum
+($\beta = 0.9$), take a step of size $\eta = 10^{-4}$ and clip $\tau_i$ to
+$[0.005, 0.05]$. Each sample's temperature is updated whenever it appears in a batch.
+The default is $\rho = 2$.
+
+\subsection{Optimizers}
+
+All runs use a linear warmup over 500 iterations followed by cosine decay to
+$0.005\times$ the base learning rate, applied every iteration. Biases, normalization
+parameters and loss parameters receive no weight decay. AdamW uses learning rate
+$2\times10^{-4}$ and weight decay 0.02, the course setting. Adam uses the same values with
+weight decay as an L2 term in the gradient. RAdam uses decoupled weight decay. Lion uses
+$\beta = (0.9, 0.99)$ and weight decay 0.1, and SGD uses Nesterov momentum 0.9 and weight
+decay $10^{-4}$. Learning rates for Lion and SGD are swept in Section~\ref{sec:optim}.
+
+\subsection{Proposed changes}
+
+\paragraph{Discriminative learning rates (DLR).} Both encoders start from pretrained
+weights, while the two projection heads start from random initialization. A single
+learning rate must therefore either move the heads slowly or disturb the pretrained
+features. We give the projection heads a learning rate of $5\times10^{-4}$ and the two
+encoders $0.2\times$ that, $10^{-4}$. Compared with the baseline's single
+$2\times10^{-4}$, the heads train $2.5\times$ faster and the encoders $2\times$ slower.
+
+\paragraph{Temperature.} We test whether iSogCLR's benefit comes from individual
+temperatures or from a higher average temperature, by running SogCLR with fixed
+temperatures around the values iSogCLR learns.
+
+\paragraph{Final model.} iSogCLR combined with each of the two strongest single changes
+to the SogCLR baseline: SGD at its best learning rate, and DLR with AdamW.
+
+\section{Experiments}
+\label{sec:experiments}
+
+\subsection{Setup}
+
+\paragraph{Data.} We train on the provided 100k-pair subset of Conceptual Captions
+3M~\citep{sharma2018cc}. Images are randomly resized and cropped to $256\times256$
+(scale 0.5--1), flipped horizontally and augmented with two RandAugment-style
+operations~\citep{cubuk2020randaugment}, each applied with probability 0.5. Captions are
+lower-cased, stripped of punctuation and truncated to 30 tokens.
+
+\paragraph{Evaluation.} Retrieval uses the 5,000-image COCO~\citep{lin2014coco}
+validation subset provided by the course: image-to-text recall at 1 (I2T R@1) is the
+fraction of images whose top-ranked caption is one of their own, and text-to-image recall
+at 1 (T2I R@1) the fraction of captions whose top-ranked image is the right one.
+Zero-shot classification uses the 50,000-image ImageNet~\citep{deng2009imagenet}
+validation set with 80 prompt templates per class, averaging the prompt embeddings into
+one class embedding. Following the course code, ImageNet images are normalized with
+ImageNet statistics while training uses CLIP statistics. The course metric, which we call
+the \emph{average}, is the mean of I2T R@1, T2I R@1 and ImageNet top-1 accuracy.
+
+\paragraph{Training and model selection.} Every run uses batch size 128 for 30 epochs
+(about 23,400 iterations) on one NVIDIA A100 GPU of the TAMU HPRC Grace cluster, with bfloat16
+mixed precision. We evaluate after epochs 5, 10, \ldots, 30 and keep the checkpoint with
+the highest validation average; tables report that checkpoint and its epoch.
+
+\paragraph{Run-to-run noise.} We repeated three configurations with a second seed: the
+SogCLR baseline, iSogCLR, and iSogCLR with discriminative learning rates. Their averages
+moved by 0.09, 0.20 and 0.40 points. I2T R@1, measured on only 5,000 images, is the
+noisiest metric and moved by up to 1.06. We therefore treat differences below about
+0.4 points as ties.
+
+\subsection{Loss functions}
+
+\begin{table}[t]
+  \caption{Loss functions, all trained with AdamW. Validation results in \%. ``Best ep.''
+  is the epoch of the selected checkpoint. The two course rows are the numbers reported by
+  the course notebook~\citep{course2026codebase}.}
+  \label{tab:losses}
+  \centering
+  \small
+  \begin{tabular}{lccccc}
+    \toprule
+    Loss & I2T R@1 & T2I R@1 & ImageNet top-1 & Average & Best ep. \\
+    \midrule
+    CLIP, fixed $\tau = 0.01$            & 11.56 & 9.23  & 21.61 & 14.13 & 30 \\
+    CLIP, learned $\tau$ ($\to 0.024$)   & 12.30 & 9.32  & 22.74 & 14.79 & 30 \\
+    SigLIP                               & 11.98 & 8.62  & 22.47 & 14.36 & 20 \\
+    DCL, $\tau = 0.01$                   & 11.82 & 7.74  & 24.24 & 14.60 & 5 \\
+    SogCLR, $\tau = 0.01$, $\gamma = 0.8$ & 13.86 & \textbf{10.85} & 26.38 & 17.03 & 30 \\
+    iSogCLR, $\rho = 2$                  & \textbf{14.36} & 10.62 & \textbf{28.65} & \textbf{17.88} & 30 \\
+    \midrule
+    Course SogCLR                        & 14.38 & 10.73 & 24.54 & 16.55 & -- \\
+    Course CLIP                          & --    & --    & --    & 14.22 & -- \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Table~\ref{tab:losses} compares the losses. The two global losses lead by a wide margin:
+SogCLR and iSogCLR beat every mini-batch loss by 2.2--3.8 points, and the gap holds on
+all three metrics. Our SogCLR baseline reproduces the course number (17.03 against 16.55):
+ImageNet is 1.8 points higher and I2T 0.5 points lower, which we attribute to our
+re-implementation of the augmentation and to the per-iteration learning-rate schedule.
+Among the mini-batch losses, letting CLIP learn its temperature helps (+0.66); it settles
+at 0.024, well above the fixed 0.01, which anticipates the temperature results below.
+DCL reaches its best validation score after only 5 epochs and never recovers it. Since DCL is the $\gamma = 1$,
+$\varepsilon = 0$ limit of SogCLR, this suggests the moving average itself stabilizes
+training; the $\gamma$ ablation in Table~\ref{tab:ablations} supports this. SigLIP's
+independent sigmoids do not compensate for the small batch here.
+
+\subsection{Where does iSogCLR's gain come from?}
+
+\begin{figure}[t]
+  \centering
+  \begin{tikzpicture}
+    \begin{groupplot}[
+      group style={group size=2 by 2, horizontal sep=1.5cm, vertical sep=1.45cm},
+      reportaxis,
+      width=0.47\textwidth, height=3.9cm,
+      xmin=0.006, xmax=0.054,
+      xtick={0.01,0.02,0.03,0.04,0.05},
+      scaled x ticks=false,
+      xticklabel style={/pgf/number format/fixed, /pgf/number format/precision=2},
+      xlabel={Temperature $\tau$},
+      xlabel style={yshift=0.5ex},
+    ]
+      \nextgroupplot[title={Average},
+        legend to name=taulegend, legend columns=2,
+        legend style={draw=none, font=\scriptsize, text=inkprimary, column sep=1.2em}]
+      \addplot[seriesline=series1] coordinates
+        {(0.01,17.03) (0.02,17.56) (0.025,17.43) (0.03,17.53) (0.05,16.33)};
+      \addlegendentry{SogCLR, fixed $\tau$}
+      \addplot[seriesdots=series2] coordinates {(0.026,17.88) (0.026,17.68)};
+      \addlegendentry{iSogCLR, learned $\tau \approx 0.026$ (two seeds)}
+
+      \nextgroupplot[title={ImageNet top-1}]
+      \addplot[seriesline=series1] coordinates
+        {(0.01,26.38) (0.02,28.22) (0.025,28.62) (0.03,28.36) (0.05,27.25)};
+      \addplot[seriesdots=series2] coordinates {(0.026,28.65) (0.026,28.68)};
+
+      \nextgroupplot[title={COCO I2T R@1}]
+      \addplot[seriesline=series1] coordinates
+        {(0.01,13.86) (0.02,13.76) (0.025,13.12) (0.03,13.82) (0.05,12.08)};
+      \addplot[seriesdots=series2] coordinates {(0.026,14.36) (0.026,13.98)};
+
+      \nextgroupplot[title={COCO T2I R@1}]
+      \addplot[seriesline=series1] coordinates
+        {(0.01,10.85) (0.02,10.70) (0.025,10.56) (0.03,10.42) (0.05,9.66)};
+      \addplot[seriesdots=series2] coordinates {(0.026,10.62) (0.026,10.38)};
+    \end{groupplot}
+  \end{tikzpicture}
+
+  \vspace{0.6ex}
+  \pgfplotslegendfromname{taulegend}
+  \caption{Validation results (\%) of SogCLR with a fixed temperature, against iSogCLR,
+  whose per-sample temperatures settle at a mean of about 0.026. A fixed temperature of
+  0.02--0.03 recovers most of iSogCLR's gain in the average, and nearly all of it on ImageNet.}
+  \label{fig:temperature}
+\end{figure}
+
+iSogCLR starts every temperature at 0.01, the same value as SogCLR, but the learned
+temperatures rise during training: at the end of the last epoch their mean is 0.026 with
+$\rho = 2$, 0.028--0.029 with $\rho = 1$ and 0.022 with $\rho = 3.5$ (measured over the
+final batch). With SGD they settle lower, at 0.020 (Section~\ref{sec:final}). To separate the effect of individual temperatures from that of a higher
+average temperature, we trained SogCLR with fixed temperatures of 0.02, 0.025, 0.03 and
+0.05 (Figure~\ref{fig:temperature}).
+
+A fixed temperature in the range iSogCLR learns recovers most of its gain. SogCLR improves
+from 17.03 to 17.43--17.56 at $\tau = 0.02$--$0.03$, while iSogCLR reaches 17.68--17.88
+over two seeds (mean 17.78); individual temperatures add 0.2--0.35 points on top, within
+the run-to-run noise. The metrics behave differently, though. Nearly all of the ImageNet gain
+(26.4 to about 28.4) comes from the higher temperature. A higher fixed temperature costs
+image-to-text retrieval (13.86 down to 13.12--13.82), while iSogCLR keeps it
+(13.98--14.36). Individual temperatures may therefore protect retrieval, but the
+difference is within the noise of the noisiest metric, so we do not claim it. Too high a
+temperature hurts every metric except ImageNet ($\tau = 0.05$: 16.33), and the
+regularization strength $\rho$ barely matters between 1 and 3.5 (17.73--17.88).
+
+\subsection{Optimizers}
+\label{sec:optim}
+
+\begin{table}[t]
+  \caption{Optimizers, all training SogCLR with $\tau = 0.01$. ``dec.'' marks weight
+  decay decoupled from the update; ``L2'' marks weight decay added to the gradient.
+  IN is ImageNet. Validation results in \%.}
+  \label{tab:optim}
+  \centering
+  \small
+  \begin{tabular}{lcccccc}
+    \toprule
+    Optimizer & Learning rate & Weight decay & I2T R@1 & T2I R@1 & IN top-1 & Average \\
+    \midrule
+    AdamW & $2\times10^{-4}$ & 0.02 (dec.)       & 13.86 & 10.85 & 26.38 & 17.03 \\
+    RAdam & $2\times10^{-4}$ & 0.02 (dec.)       & 14.60 & 10.62 & 26.01 & 17.08 \\
+    Adam  & $2\times10^{-4}$ & 0.02 (L2)         & 0.30  & 0.29  & 0.55  & 0.38 \\
+    Adam  & $2\times10^{-4}$ & $10^{-4}$ (L2)    & 6.70  & 5.23  & 8.27  & 6.74 \\
+    \midrule
+    Lion  & $10^{-5}$        & 0.1 (dec.)        & 13.30 & 10.24 & 26.14 & 16.56 \\
+    Lion  & $2\times10^{-5}$ & 0.1 (dec.)        & 13.26 & 9.98  & 24.74 & 15.99 \\
+    Lion  & $5\times10^{-5}$ & 0.1 (dec.)        & 9.36  & 7.00  & 14.52 & 10.29 \\
+    Lion  & $10^{-4}$        & 0.1 (dec.)        & 0.02  & 0.02  & 0.10  & 0.05 \\
+    \midrule
+    SGD   & $10^{-2}$        & $10^{-4}$         & 13.98 & 8.42  & 22.74 & 15.05 \\
+    SGD   & $2\times10^{-2}$ & $10^{-4}$         & 15.66 & 9.96  & 25.72 & 17.11 \\
+    SGD   & $5\times10^{-2}$ & $10^{-4}$         & \textbf{17.20} & \textbf{11.24} & 28.03 & \textbf{18.82} \\
+    SGD   & $10^{-1}$        & $10^{-4}$         & 15.86 & 11.00 & \textbf{28.55} & 18.47 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[t]
+  \centering
+  \begin{tikzpicture}
+    \begin{groupplot}[
+      group style={group size=2 by 1, horizontal sep=1.5cm},
+      reportaxis,
+      width=0.47\textwidth, height=4cm,
+      xmode=log,
+      xlabel={Learning rate},
+      ylabel={Validation average (\%)},
+    ]
+      \nextgroupplot[title={SGD (Nesterov momentum)},
+        xmin=0.008, xmax=0.13, ymin=14, ymax=19.6,
+        xtick={0.01,0.02,0.05,0.1}, xticklabels={$10^{-2}$,$2{\times}10^{-2}$,$5{\times}10^{-2}$,$10^{-1}$}]
+      \addplot[rulegray, line width=0.6pt, mark=none] coordinates {(0.008,17.03) (0.13,17.03)};
+      \node[anchor=north east, font=\scriptsize, text=inksecondary] at (axis cs:0.13,17.03) {AdamW: 17.03};
+      \addplot[seriesline=series1] coordinates {(0.01,15.05) (0.02,17.11) (0.05,18.82) (0.1,18.47)};
+      \node[anchor=south, font=\scriptsize, text=inkprimary] at (axis cs:0.05,18.88) {18.82};
+
+      \nextgroupplot[title={Lion},
+        xmin=8e-6, xmax=2.3e-4, ymin=0, ymax=19.6,
+        xtick={1e-5,2e-5,5e-5,1e-4}, xticklabels={$10^{-5}$,$2{\times}10^{-5}$,$5{\times}10^{-5}$,$10^{-4}$}]
+      \addplot[rulegray, line width=0.6pt, mark=none] coordinates {(8e-6,17.03) (2.3e-4,17.03)};
+      \node[anchor=south east, font=\scriptsize, text=inksecondary] at (axis cs:2.3e-4,17.03) {AdamW: 17.03};
+      \addplot[seriesline=series1] coordinates {(1e-5,16.56) (2e-5,15.99) (5e-5,10.29) (1e-4,0.05)};
+      \node[anchor=south west, font=\scriptsize, text=inkprimary, xshift=2pt, yshift=2pt] at (axis cs:1e-4,0.05) {collapsed};
+    \end{groupplot}
+  \end{tikzpicture}
+  \caption{Validation average of SogCLR against learning rate. SGD passes AdamW from
+  $2\times10^{-2}$ and levels off between $5\times10^{-2}$ and $10^{-1}$; Lion improves as
+  its learning rate falls but stays below AdamW, and collapses at $10^{-4}$. The gray line
+  is SogCLR with AdamW at the course setting.}
+  \label{fig:lr}
+\end{figure}
+
+Table~\ref{tab:optim} and Figure~\ref{fig:lr} compare optimizers on SogCLR. At their
+default settings, AdamW and RAdam tie (17.03 and 17.08).
+
+\paragraph{Weight decay must be decoupled.} Adam with the same learning rate and weight
+decay as AdamW collapses to chance level (0.38). The only difference between the two runs
+is how weight decay is applied. In Adam the L2 term $\lambda w$ is added to the gradient
+before the per-coordinate normalization, so wherever it dominates the loss gradient the
+update approaches $\text{lr}\cdot\operatorname{sign}(w)$ and pulls the weight to zero at
+the full learning rate. This interaction between L2 regularization and adaptive updates is
+what motivated AdamW~\citep{loshchilov2019adamw}. Reducing $\lambda$ to
+$10^{-4}$ avoids the collapse but still leaves Adam 10 points behind AdamW.
+
+\paragraph{The learning rate decides the ranking.} At our first learning rates, Lion
+looks weak (15.99) and SGD merely competitive (17.11). Sweeping the learning rate
+changes the picture for SGD completely: it reaches 18.82 at $5\times10^{-2}$, 1.8 points
+above AdamW and the highest image-to-text recall of any SogCLR run (17.20), and stays
+close at $10^{-1}$ (18.47, within noise, with higher ImageNet accuracy and lower
+retrieval). Lion improves in the opposite direction, as its learning rate falls: it
+collapses at $10^{-4}$, peaks at epoch 5 at $5\times10^{-5}$, and reaches 16.56 at
+$10^{-5}$, still 0.47 below AdamW; its best learning rate may be lower still. Our
+conclusion is that a comparison of optimizers at fixed default learning rates says
+little about the optimizers themselves.
+
+\subsection{Other ablations}
+
+\begin{table}[t]
+  \caption{Ablations of SogCLR and iSogCLR, all with AdamW. $\Delta$ is the change in
+  average from the SogCLR baseline (first row). IN is ImageNet. Validation results in \%.}
+  \label{tab:ablations}
+  \centering
+  \small
+  \begin{tabular}{lccccr}
+    \toprule
+    Setting & I2T R@1 & T2I R@1 & IN top-1 & Average & $\Delta$ \\
+    \midrule
+    SogCLR ($\tau = 0.01$, $\gamma = 0.8$)                & 13.86 & 10.85 & 26.38 & 17.03 & -- \\
+    \quad second seed                                    & 14.34 & 10.68 & 26.34 & 17.12 & $+0.09$ \\
+    \midrule
+    $\gamma = 0.6$                                       & 14.36 & 10.44 & 25.25 & 16.68 & $-0.35$ \\
+    $\gamma = 0.9$                                       & 14.40 & 10.98 & 26.89 & 17.42 & $+0.39$ \\
+    $\gamma = 1$, $\varepsilon = 0$ (DCL)                & 11.82 & 7.74  & 24.24 & 14.60 & $-2.43$ \\
+    \midrule
+    $\tau = 0.02$                                        & 13.76 & 10.70 & 28.22 & 17.56 & $+0.53$ \\
+    $\tau = 0.025$                                       & 13.12 & 10.56 & 28.62 & 17.43 & $+0.40$ \\
+    $\tau = 0.03$                                        & 13.82 & 10.42 & 28.36 & 17.53 & $+0.50$ \\
+    $\tau = 0.05$                                        & 12.08 & 9.66  & 27.25 & 16.33 & $-0.70$ \\
+    $\tau$ annealed $0.03 \to 0.01$                       & 13.74 & 10.19 & 26.77 & 16.90 & $-0.13$ \\
+    \midrule
+    No RandAugment (crop and flip only)                  & 13.92 & 10.66 & 26.53 & 17.03 & $0.00$ \\
+    Discriminative learning rates                        & 14.46 & 11.02 & 27.91 & 17.80 & $+0.77$ \\
+    \midrule
+    iSogCLR, $\rho = 1$                                  & 14.44 & 10.64 & 28.49 & 17.86 & $+0.83$ \\
+    iSogCLR, $\rho = 2$                                  & 14.36 & 10.62 & 28.65 & 17.88 & $+0.85$ \\
+    \quad second seed                                    & 13.98 & 10.38 & 28.68 & 17.68 & $+0.65$ \\
+    iSogCLR, $\rho = 3.5$                                & 14.06 & 10.72 & 28.42 & 17.73 & $+0.70$ \\
+    \midrule
+    iSogCLR + DLR                                        & 15.26 & \textbf{11.29} & 30.03 & 18.86 & $+1.83$ \\
+    \quad second seed                                    & \textbf{16.32} & 11.26 & \textbf{30.19} & \textbf{19.26} & $+2.23$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Table~\ref{tab:ablations} collects the remaining ablations. A larger $\gamma$, which
+weights the current batch more heavily in the moving average, trends upwards (16.68,
+17.03 and 17.42 for $\gamma = 0.6$, 0.8 and 0.9, each step at the edge of the noise),
+but $\gamma = 1$ without $\varepsilon$, which is DCL, loses 2.4 points and peaks early.
+The moving average therefore matters, but it should lean towards recent batches. Each
+sample's $u_i$ is updated only once per epoch, so its memory is one epoch old; a smaller
+$\gamma$ trusts that stale value more. Annealing the temperature from 0.03 down to 0.01
+is worse than keeping 0.03, consistent with the finding that the low final temperature
+is the problem. Removing RandAugment changes nothing (17.03 both ways), so augmentation
+strength is not a bottleneck at this scale. Discriminative learning rates add 0.77
+points to SogCLR and about 1.3 to iSogCLR (19.06 against 17.78, each the mean of two
+seeds), so the two changes combine at least additively. Note that DLR changes
+two things at once, the head and encoder learning rates; we did not separate their
+effects.
+
+\subsection{Final model}
+\label{sec:final}
+
+\begin{table}[t]
+  \caption{Full validation metrics (\%) of the best models. R@5 and R@10 are recall at
+  5 and 10; top-5 is ImageNet top-5 accuracy. SGD uses learning rate $5\times10^{-2}$;
+  DLR is discriminative learning rates.}
+  \label{tab:final}
+  \centering
+  \small
+  \setlength{\tabcolsep}{3.6pt}
+  \begin{tabular}{lccccccccc}
+    \toprule
+    & \multicolumn{3}{c}{COCO I2T} & \multicolumn{3}{c}{COCO T2I} & \multicolumn{2}{c}{ImageNet} & \\
+    \cmidrule(lr){2-4} \cmidrule(lr){5-7} \cmidrule(lr){8-9}
+    Model & R@1 & R@5 & R@10 & R@1 & R@5 & R@10 & top-1 & top-5 & Avg. \\
+    \midrule
+    Course SogCLR              & 14.38 & --    & --    & 10.73 & --    & --    & 24.54 & --    & 16.55 \\
+    SogCLR (ours)              & 13.86 & 33.12 & 44.90 & 10.85 & 27.87 & 38.49 & 26.38 & 45.25 & 17.03 \\
+    iSogCLR                    & 14.36 & 34.40 & 46.18 & 10.62 & 26.91 & 37.56 & 28.65 & 48.59 & 17.88 \\
+    SogCLR + SGD               & 17.20 & 38.28 & 50.48 & 11.24 & \textbf{28.46} & 39.08 & 28.03 & 47.66 & 18.82 \\
+    iSogCLR + DLR              & 15.26 & 35.16 & 47.90 & 11.29 & 27.97 & 38.55 & 30.03 & \textbf{50.36} & 18.86 \\
+    \quad second seed          & 16.32 & 36.68 & 48.70 & 11.26 & 28.27 & \textbf{39.14} & \textbf{30.19} & 49.62 & 19.26 \\
+    \midrule
+    iSogCLR + SGD (final)      & \textbf{17.92} & \textbf{39.50} & \textbf{50.72} & \textbf{11.53} & 28.40 & 38.83 & 29.60 & 49.96 & \textbf{19.68} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Table~\ref{tab:final} reports the full metrics of the strongest models. Our final model
+is iSogCLR trained with SGD at learning rate $5\times10^{-2}$. It reaches a validation
+average of 19.68, 2.65 points above our SogCLR baseline and 3.13 points (19\% relative)
+above the course SogCLR number. It has the best image-to-text recall at every cutoff and
+the best text-to-image R@1; on text-to-image R@5 and R@10 it is within about 0.3 points of the
+best. Its two ingredients add up almost exactly. iSogCLR adds 0.85 points with AdamW and
+0.86 with SGD, and tuned SGD adds 1.79 to SogCLR and 1.80 to iSogCLR, so their sum
+predicts 19.67.
+
+iSogCLR with discriminative learning rates is the runner-up, at 18.86 and 19.26 over two
+seeds (mean 19.06). It keeps a 0.4--0.6 point lead on ImageNet, while iSogCLR + SGD leads
+by 1.6--2.7 points on image-to-text retrieval. The final model's 0.62-point lead over
+that mean is above our noise threshold, although it comes from a single seed. We did not
+combine SGD with discriminative learning rates.
+
+\paragraph{Limitations.} Most configurations, including the final model, were run with
+a single seed, and both the checkpoint (best of six) and the configuration (best of 33)
+were selected on the
+validation sets, so the reported numbers are optimistic estimates of test performance.
+The hidden test sets are different subsets of COCO and ImageNet. Learned temperatures are
+reported as the mean over the last batch of training rather than over all 100k samples.
+\todo{Optional: add validation curves per epoch from \texttt{log.jsonl}, for example to
+show DCL's early peak.}
+
+\section{Conclusion}
+
+Under a batch size of 128 and 30 epochs, global contrastive losses are clearly better
+than mini-batch losses for CLIP training, by 2.2--3.8 points of the course metric. Most
+of iSogCLR's further gain comes from a higher effective temperature, which a fixed
+temperature of 0.02--0.03 recovers. Optimizer comparisons in this regime depend mostly on
+the learning rate and on decoupled weight decay: Adam with coupled L2 collapses, and SGD
+with a tuned learning rate beats AdamW by 1.8 points. These gains add up: iSogCLR trained
+with tuned SGD is our final model, with a validation average of 19.68 against the course
+baseline's 16.55. Giving the pretrained encoders a lower learning rate than the new
+projection heads is a second simple and effective change, worth 0.8 to 1.3 points with
+AdamW.
+
+\section*{Team member contributions}
+
+\todo{Describe every team member's contribution. A member whose contribution is not
+clearly described receives zero.}
+\begin{itemize}
+  \item \todo{Team member 1}: \todo{contribution}
+  \item \todo{Team member 2}: \todo{contribution}
+  \item \todo{Team member 3}: \todo{contribution}
+\end{itemize}
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\end{document}
