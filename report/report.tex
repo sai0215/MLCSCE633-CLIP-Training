@@ -53,8 +53,17 @@
 \title{Improving Small-Batch CLIP Training:\\Global Contrastive Losses, Temperatures and Learning Rates}
 
 \author{%
-  \todo{Team member 1} \And \todo{Team member 2} \And \todo{Team member 3}\\
-  Department of Computer Science and Engineering, Texas A\&M University
+  Harshal Muthiyan\\
+  UIN 738007254\\
+  Texas A\&M University
+  \And
+  Surya Venkata Naga Sai Vignesh Guturu\\
+  UIN 637005374\\
+  Texas A\&M University
+  \AND
+  Manikanta Naga Pavan Sai Preetam Jonnakuti\\
+  UIN 638009367\\
+  Texas A\&M University
 }
 
 \begin{document}
@@ -66,18 +75,21 @@ We train a CLIP-style dual encoder (ResNet-50 and DistilBERT) on a 100k-pair sub
 CC3M under the course constraints of batch size 128 and 30 epochs, and evaluate COCO
 retrieval and ImageNet zero-shot accuracy. We reimplement five contrastive losses (CLIP
 with fixed and learned temperature, DCL, SigLIP, SogCLR and iSogCLR) and five optimizers
-(AdamW, Adam, RAdam, Lion and SGD), and report 33 training runs that cover losses,
+(AdamW, Adam, RAdam, Lion and SGD), and report 40 training runs that cover losses,
 optimizer learning-rate sweeps, hyperparameter ablations and repeated seeds. The global
 contrastive losses beat every mini-batch loss by 2.2--3.8 points of the course metric.
-Two controlled studies explain where the remaining gains come from. First, iSogCLR learns
-temperatures around 0.026, and a fixed temperature of 0.02--0.03 recovers most of its
-improvement over SogCLR. Second, optimizer rankings depend on the learning rate and on
-how weight decay is applied: Adam with coupled L2 regularization collapses, while SGD
-with a tuned learning rate beats AdamW by 1.8 points. Our final model trains iSogCLR with
-tuned SGD; the gains of the two changes add up almost exactly, and it reaches a
-validation average of 19.68, against 16.55 for the course SogCLR baseline, a 19\%
-relative improvement. Discriminative learning rates (slower pretrained encoders, faster
-projection heads) give a second strong model at 19.06, averaged over two seeds.
+Two controlled studies explain where the remaining gains come from. First, iSogCLR's
+gain over SogCLR is mostly a higher temperature: a single fixed temperature recovers most
+of it with AdamW and all of it with SGD. Second, optimizer rankings depend on the
+learning rate and on how weight decay is applied: Adam with coupled L2 regularization
+collapses, while SGD with a tuned learning rate beats AdamW by 1.8 points. Our final
+model trains iSogCLR with tuned SGD; the gains of the two changes add up almost exactly,
+and it reaches a validation average of 19.68 (19.58 with a second seed), against 16.55
+for the course SogCLR baseline, a 19\% relative improvement. Discriminative learning
+rates (slower pretrained encoders, faster projection heads) add 0.8--1.3 points with
+AdamW but do not help on top of SGD. Finally, we propose warm-starting iSogCLR's
+temperatures. The warm start ties on the average, but it shows that the learned
+temperatures are limited by how few updates they receive, not converged.
 \end{abstract}
 
 \section{Introduction}
@@ -107,14 +119,17 @@ contributions are:
         SogCLR baseline (validation average 17.03 against 16.55 reported by the course),
         with SogCLR's moving averages kept in the log domain so that the loss stays finite
         at temperature 0.01 (Section~\ref{sec:method}).
-  \item 33 runs comparing losses, optimizers with learning-rate sweeps,
+  \item 40 runs comparing losses, optimizers with learning-rate sweeps,
         hyperparameter ablations and repeated seeds (Section~\ref{sec:experiments}).
-  \item Two analyses: most of iSogCLR's gain is explained by a higher effective
-        temperature, and optimizer comparisons in this regime are dominated by the
-        learning rate and by how weight decay is applied.
+  \item Two analyses: iSogCLR's gain is mostly a higher effective temperature (with SGD,
+        a fixed temperature recovers all of it), and optimizer comparisons in this
+        regime are dominated by the learning rate and by how weight decay is applied.
   \item A final model, iSogCLR trained with SGD at a tuned learning rate, that reaches a
-        validation average of 19.68, and a runner-up, iSogCLR with discriminative
-        learning rates, at 19.06 over two seeds.
+        validation average of 19.68, and 19.63 averaged over two seeds.
+  \item A temperature warm start for iSogCLR (Section~\ref{sec:warm}). It does not raise
+        the average, but it shows that each per-sample temperature, which receives only
+        30 updates, ends at its starting value plus a nearly fixed rise rather than at a
+        converged value.
 \end{itemize}
 
 \section{Related Work}
@@ -222,13 +237,24 @@ learning rate must therefore either move the heads slowly or disturb the pretrai
 features. We give the projection heads a learning rate of $5\times10^{-4}$ and the two
 encoders $0.2\times$ that, $10^{-4}$. Compared with the baseline's single
 $2\times10^{-4}$, the heads train $2.5\times$ faster and the encoders $2\times$ slower.
+With SGD we keep the same ratios to its tuned learning rate of $5\times10^{-2}$: heads at
+$1.25\times10^{-1}$ and encoders at $2.5\times10^{-2}$.
 
 \paragraph{Temperature.} We test whether iSogCLR's benefit comes from individual
 temperatures or from a higher average temperature, by running SogCLR with fixed
-temperatures around the values iSogCLR learns.
+temperatures around the values iSogCLR learns, with both AdamW and SGD.
+
+\paragraph{Temperature warm start (ours).} iSogCLR initializes every $\tau_i$ at 0.01 and
+updates it only when sample $i$ is in the batch, that is, once per epoch. Each
+temperature therefore receives only 30 updates in total, each of size $\eta = 10^{-4}$
+times its smoothed gradient. Because the learned temperatures end well above 0.01
+(Section~\ref{sec:temp}), they spend most of training below the level they finally
+reach. We instead initialize every $\tau_i$ at the level iSogCLR learned in our earlier
+runs: 0.02 with SGD and 0.025 with AdamW. Nothing else changes.
 
 \paragraph{Final model.} iSogCLR combined with each of the two strongest single changes
-to the SogCLR baseline: SGD at its best learning rate, and DLR with AdamW.
+to the SogCLR baseline, SGD at its best learning rate and DLR with AdamW; then with both
+together, and with the warm start.
 
 \section{Experiments}
 \label{sec:experiments}
@@ -256,9 +282,9 @@ the \emph{average}, is the mean of I2T R@1, T2I R@1 and ImageNet top-1 accuracy.
 mixed precision. We evaluate after epochs 5, 10, \ldots, 30 and keep the checkpoint with
 the highest validation average; tables report that checkpoint and its epoch.
 
-\paragraph{Run-to-run noise.} We repeated three configurations with a second seed: the
-SogCLR baseline, iSogCLR, and iSogCLR with discriminative learning rates. Their averages
-moved by 0.09, 0.20 and 0.40 points. I2T R@1, measured on only 5,000 images, is the
+\paragraph{Run-to-run noise.} We repeated four configurations with a second seed: the
+SogCLR baseline, iSogCLR, iSogCLR with discriminative learning rates, and the final
+model. Their averages moved by 0.09, 0.20, 0.40 and 0.10 points. I2T R@1, measured on only 5,000 images, is the
 noisiest metric and moved by up to 1.06. We therefore treat differences below about
 0.4 points as ties.
 
@@ -301,6 +327,7 @@ training; the $\gamma$ ablation in Table~\ref{tab:ablations} supports this. SigL
 independent sigmoids do not compensate for the small batch here.
 
 \subsection{Where does iSogCLR's gain come from?}
+\label{sec:temp}
 
 \begin{figure}[t]
   \centering
@@ -353,9 +380,36 @@ independent sigmoids do not compensate for the small batch here.
 iSogCLR starts every temperature at 0.01, the same value as SogCLR, but the learned
 temperatures rise during training: at the end of the last epoch their mean is 0.026 with
 $\rho = 2$, 0.028--0.029 with $\rho = 1$ and 0.022 with $\rho = 3.5$ (measured over the
-final batch). With SGD they settle lower, at 0.020 (Section~\ref{sec:final}). To separate the effect of individual temperatures from that of a higher
-average temperature, we trained SogCLR with fixed temperatures of 0.02, 0.025, 0.03 and
-0.05 (Figure~\ref{fig:temperature}).
+final batch). With SGD they settle lower, at 0.020 (Table~\ref{tab:temp}). To separate
+the effect of individual temperatures from that of a higher average temperature, we
+trained SogCLR with fixed temperatures of 0.02, 0.025, 0.03 and 0.05 with AdamW
+(Figure~\ref{fig:temperature}), and with 0.02 with SGD (Table~\ref{tab:temp}).
+
+\begin{table}[t]
+  \caption{Temperature experiments. ``Start'' and ``end'' give the temperature at
+  initialization and at the end of training. For iSogCLR, the end value is the mean
+  over the last training batch, and images and texts agree to within 0.001. SogCLR
+  keeps its temperature fixed. SGD uses learning rate $5\times10^{-2}$. Validation
+  results in \%.}
+  \label{tab:temp}
+  \centering
+  \small
+  \begin{tabular}{llcccccc}
+    \toprule
+    Model & Optimizer & Start $\tau$ & End $\tau$ & I2T R@1 & T2I R@1 & IN top-1 & Average \\
+    \midrule
+    SogCLR, fixed $\tau$      & SGD   & 0.01  & 0.01  & 17.20 & 11.24 & 28.03 & 18.82 \\
+    SogCLR, fixed $\tau$      & SGD   & 0.02  & 0.02  & 17.38 & 11.73 & 29.63 & 19.58 \\
+    iSogCLR                   & SGD   & 0.01  & 0.020 & 17.92 & 11.53 & 29.60 & \textbf{19.68} \\
+    \quad second seed         & SGD   & 0.01  & 0.020 & \textbf{18.06} & 11.47 & 29.20 & 19.58 \\
+    iSogCLR, warm start       & SGD   & 0.02  & 0.030 & 16.76 & \textbf{11.82} & \textbf{30.32} & 19.63 \\
+    \midrule
+    iSogCLR                   & AdamW & 0.01  & 0.026 & 14.36 & 10.62 & 28.65 & 17.88 \\
+    \quad second seed         & AdamW & 0.01  & 0.026 & 13.98 & 10.38 & 28.68 & 17.68 \\
+    iSogCLR, warm start       & AdamW & 0.025 & 0.039 & 14.10 & 10.54 & 28.81 & 17.81 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
 
 A fixed temperature in the range iSogCLR learns recovers most of its gain. SogCLR improves
 from 17.03 to 17.43--17.56 at $\tau = 0.02$--$0.03$, while iSogCLR reaches 17.68--17.88
@@ -367,6 +421,13 @@ image-to-text retrieval (13.86 down to 13.12--13.82), while iSogCLR keeps it
 difference is within the noise of the noisiest metric, so we do not claim it. Too high a
 temperature hurts every metric except ImageNet ($\tau = 0.05$: 16.33), and the
 regularization strength $\rho$ barely matters between 1 and 3.5 (17.73--17.88).
+
+With SGD the result is stronger still (Table~\ref{tab:temp}). Fixing SogCLR's
+temperature at 0.02, the value iSogCLR learns with SGD, raises it from 18.82 to 19.58,
+which ties iSogCLR with SGD (19.68 and 19.58 over two seeds). Under SGD a single fixed
+temperature therefore recovers all of iSogCLR's gain, and per-sample temperatures add
+nothing we can measure. iSogCLR again keeps a 0.5--0.7 point lead on image-to-text
+recall, the same pattern as with AdamW and again within that metric's noise.
 
 \subsection{Optimizers}
 \label{sec:optim}
@@ -387,6 +448,7 @@ regularization strength $\rho$ barely matters between 1 and 3.5 (17.73--17.88).
     Adam  & $2\times10^{-4}$ & 0.02 (L2)         & 0.30  & 0.29  & 0.55  & 0.38 \\
     Adam  & $2\times10^{-4}$ & $10^{-4}$ (L2)    & 6.70  & 5.23  & 8.27  & 6.74 \\
     \midrule
+    Lion  & $5\times10^{-6}$ & 0.1 (dec.)        & 13.64 & 9.96  & 26.38 & 16.66 \\
     Lion  & $10^{-5}$        & 0.1 (dec.)        & 13.30 & 10.24 & 26.14 & 16.56 \\
     Lion  & $2\times10^{-5}$ & 0.1 (dec.)        & 13.26 & 9.98  & 24.74 & 15.99 \\
     Lion  & $5\times10^{-5}$ & 0.1 (dec.)        & 9.36  & 7.00  & 14.52 & 10.29 \\
@@ -413,24 +475,26 @@ regularization strength $\rho$ barely matters between 1 and 3.5 (17.73--17.88).
     ]
       \nextgroupplot[title={SGD (Nesterov momentum)},
         xmin=0.008, xmax=0.13, ymin=14, ymax=19.6,
-        xtick={0.01,0.02,0.05,0.1}, xticklabels={$10^{-2}$,$2{\times}10^{-2}$,$5{\times}10^{-2}$,$10^{-1}$}]
+        xtick={0.01,0.02,0.05,0.1}, xticklabels={1,2,5,10},
+        xlabel={Learning rate ($\times10^{-2}$)}]
       \addplot[rulegray, line width=0.6pt, mark=none] coordinates {(0.008,17.03) (0.13,17.03)};
       \node[anchor=north east, font=\scriptsize, text=inksecondary] at (axis cs:0.13,17.03) {AdamW: 17.03};
       \addplot[seriesline=series1] coordinates {(0.01,15.05) (0.02,17.11) (0.05,18.82) (0.1,18.47)};
       \node[anchor=south, font=\scriptsize, text=inkprimary] at (axis cs:0.05,18.88) {18.82};
 
-      \nextgroupplot[title={Lion},
-        xmin=8e-6, xmax=2.3e-4, ymin=0, ymax=19.6,
-        xtick={1e-5,2e-5,5e-5,1e-4}, xticklabels={$10^{-5}$,$2{\times}10^{-5}$,$5{\times}10^{-5}$,$10^{-4}$}]
-      \addplot[rulegray, line width=0.6pt, mark=none] coordinates {(8e-6,17.03) (2.3e-4,17.03)};
+      \nextgroupplot[title={Lion}, clip=false,
+        xmin=4e-6, xmax=2.3e-4, ymin=0, ymax=19.6,
+        xtick={5e-6,1e-5,2e-5,5e-5,1e-4}, xticklabels={0.5,1,2,5,10},
+        xlabel={Learning rate ($\times10^{-5}$)}]
+      \addplot[rulegray, line width=0.6pt, mark=none] coordinates {(4e-6,17.03) (2.3e-4,17.03)};
       \node[anchor=south east, font=\scriptsize, text=inksecondary] at (axis cs:2.3e-4,17.03) {AdamW: 17.03};
-      \addplot[seriesline=series1] coordinates {(1e-5,16.56) (2e-5,15.99) (5e-5,10.29) (1e-4,0.05)};
+      \addplot[seriesline=series1] coordinates {(5e-6,16.66) (1e-5,16.56) (2e-5,15.99) (5e-5,10.29) (1e-4,0.05)};
       \node[anchor=south west, font=\scriptsize, text=inkprimary, xshift=2pt, yshift=2pt] at (axis cs:1e-4,0.05) {collapsed};
     \end{groupplot}
   \end{tikzpicture}
   \caption{Validation average of SogCLR against learning rate. SGD passes AdamW from
   $2\times10^{-2}$ and levels off between $5\times10^{-2}$ and $10^{-1}$; Lion improves as
-  its learning rate falls but stays below AdamW, and collapses at $10^{-4}$. The gray line
+  its learning rate falls, levels off about 0.4 below AdamW, and collapses at $10^{-4}$. The gray line
   is SogCLR with AdamW at the course setting.}
   \label{fig:lr}
 \end{figure}
@@ -454,7 +518,7 @@ above AdamW and the highest image-to-text recall of any SogCLR run (17.20), and 
 close at $10^{-1}$ (18.47, within noise, with higher ImageNet accuracy and lower
 retrieval). Lion improves in the opposite direction, as its learning rate falls: it
 collapses at $10^{-4}$, peaks at epoch 5 at $5\times10^{-5}$, and reaches 16.56 at
-$10^{-5}$, still 0.47 below AdamW; its best learning rate may be lower still. Our
+$10^{-5}$ and 16.66 at $5\times10^{-6}$. It has levelled off about 0.4 below AdamW. Our
 conclusion is that a comparison of optimizers at fixed default learning rates says
 little about the optimizers themselves.
 
@@ -508,7 +572,8 @@ is worse than keeping 0.03, consistent with the finding that the low final tempe
 is the problem. Removing RandAugment changes nothing (17.03 both ways), so augmentation
 strength is not a bottleneck at this scale. Discriminative learning rates add 0.77
 points to SogCLR and about 1.3 to iSogCLR (19.06 against 17.78, each the mean of two
-seeds), so the two changes combine at least additively. Note that DLR changes
+seeds), so with AdamW the two changes combine at least additively; with SGD they do not
+(Section~\ref{sec:final}). Note that DLR changes
 two things at once, the head and encoder learning rates; we did not separate their
 effects.
 
@@ -518,7 +583,8 @@ effects.
 \begin{table}[t]
   \caption{Full validation metrics (\%) of the best models. R@5 and R@10 are recall at
   5 and 10; top-5 is ImageNet top-5 accuracy. SGD uses learning rate $5\times10^{-2}$;
-  DLR is discriminative learning rates.}
+  DLR is discriminative learning rates; the warm start initializes every temperature
+  at 0.02.}
   \label{tab:final}
   \centering
   \small
@@ -532,11 +598,13 @@ effects.
     Course SogCLR              & 14.38 & --    & --    & 10.73 & --    & --    & 24.54 & --    & 16.55 \\
     SogCLR (ours)              & 13.86 & 33.12 & 44.90 & 10.85 & 27.87 & 38.49 & 26.38 & 45.25 & 17.03 \\
     iSogCLR                    & 14.36 & 34.40 & 46.18 & 10.62 & 26.91 & 37.56 & 28.65 & 48.59 & 17.88 \\
-    SogCLR + SGD               & 17.20 & 38.28 & 50.48 & 11.24 & \textbf{28.46} & 39.08 & 28.03 & 47.66 & 18.82 \\
-    iSogCLR + DLR              & 15.26 & 35.16 & 47.90 & 11.29 & 27.97 & 38.55 & 30.03 & \textbf{50.36} & 18.86 \\
-    \quad second seed          & 16.32 & 36.68 & 48.70 & 11.26 & 28.27 & \textbf{39.14} & \textbf{30.19} & 49.62 & 19.26 \\
+    SogCLR + SGD               & 17.20 & 38.28 & 50.48 & 11.24 & 28.46 & 39.08 & 28.03 & 47.66 & 18.82 \\
+    iSogCLR + DLR              & 15.26 & 35.16 & 47.90 & 11.29 & 27.97 & 38.55 & 30.03 & 50.36 & 18.86 \\
+    \quad second seed          & 16.32 & 36.68 & 48.70 & 11.26 & 28.27 & 39.14 & 30.19 & 49.62 & 19.26 \\
+    iSogCLR + SGD, warm start  & 16.76 & 38.44 & 50.40 & \textbf{11.82} & \textbf{28.87} & \textbf{39.44} & \textbf{30.32} & \textbf{50.93} & 19.63 \\
     \midrule
-    iSogCLR + SGD (final)      & \textbf{17.92} & \textbf{39.50} & \textbf{50.72} & \textbf{11.53} & 28.40 & 38.83 & 29.60 & 49.96 & \textbf{19.68} \\
+    iSogCLR + SGD (final)      & 17.92 & \textbf{39.50} & 50.72 & 11.53 & 28.40 & 38.83 & 29.60 & 49.96 & \textbf{19.68} \\
+    \quad second seed          & \textbf{18.06} & 38.94 & \textbf{50.74} & 11.47 & 28.26 & 38.79 & 29.20 & 49.17 & 19.58 \\
     \bottomrule
   \end{tabular}
 \end{table}
@@ -544,24 +612,57 @@ effects.
 Table~\ref{tab:final} reports the full metrics of the strongest models. Our final model
 is iSogCLR trained with SGD at learning rate $5\times10^{-2}$. It reaches a validation
 average of 19.68, 2.65 points above our SogCLR baseline and 3.13 points (19\% relative)
-above the course SogCLR number. It has the best image-to-text recall at every cutoff and
-the best text-to-image R@1; on text-to-image R@5 and R@10 it is within about 0.3 points of the
-best. Its two ingredients add up almost exactly. iSogCLR adds 0.85 points with AdamW and
-0.86 with SGD, and tuned SGD adds 1.79 to SogCLR and 1.80 to iSogCLR, so their sum
-predicts 19.67.
+above the course SogCLR number; a second seed scores 19.58 (mean 19.63). Both seeds have
+the best image-to-text recall at every cutoff, while the warm-started variant
+(Section~\ref{sec:warm}) has the best text-to-image recall and ImageNet accuracy. The
+final model's two ingredients add up almost exactly. iSogCLR adds 0.85 points with AdamW
+and 0.86 with SGD, and tuned SGD adds 1.79 to SogCLR and 1.80 to iSogCLR, so their sum
+predicts 19.67. Two other SGD runs tie with it: SogCLR with a fixed temperature of 0.02
+(19.58, Section~\ref{sec:temp}) and iSogCLR with the warm start (19.63). We keep the
+first-seed model because it has the highest average and the best image-to-text recall.
 
-iSogCLR with discriminative learning rates is the runner-up, at 18.86 and 19.26 over two
-seeds (mean 19.06). It keeps a 0.4--0.6 point lead on ImageNet, while iSogCLR + SGD leads
-by 1.6--2.7 points on image-to-text retrieval. The final model's 0.62-point lead over
-that mean is above our noise threshold, although it comes from a single seed. We did not
-combine SGD with discriminative learning rates.
+The best AdamW model is iSogCLR with discriminative learning rates, at 18.86 and 19.26
+over two seeds (mean 19.06). It leads the final model by 0.4--1.0 points on ImageNet,
+while the final model leads by 1.6--2.8 points on image-to-text retrieval. Over two seeds
+each, the final model is ahead by 0.57 points, above our noise threshold.
 
-\paragraph{Limitations.} Most configurations, including the final model, were run with
-a single seed, and both the checkpoint (best of six) and the configuration (best of 33)
-were selected on the
-validation sets, so the reported numbers are optimistic estimates of test performance.
-The hidden test sets are different subsets of COCO and ImageNet. Learned temperatures are
-reported as the mean over the last batch of training rather than over all 100k samples.
+\paragraph{DLR does not combine with SGD.} Adding discriminative learning rates to
+iSogCLR with SGD lowers the average from 19.63 (mean of two seeds) to 18.95, and to 19.11
+together with the warm start. Unlike iSogCLR and SGD, whose gains add up, DLR and SGD do
+not combine. One possible reason, which we did not test, is that AdamW moves every weight
+by about the learning rate whatever its gradient, so the pretrained encoders change as
+fast as the new heads, while SGD's steps scale with the gradient and may not create the
+imbalance that DLR corrects. We tried only one ratio with SGD, so we also cannot rule out
+that the head learning rate of $1.25\times10^{-1}$ is simply too high.
+
+\subsection{Temperature warm start}
+\label{sec:warm}
+
+Table~\ref{tab:temp} reports the warm start. On the average it is a tie: with SGD it
+scores 19.63, exactly the mean of the two cold-start seeds, and with AdamW 17.81,
+against 17.88 and 17.68. It does shift the balance between the metrics. With SGD, the
+warm-started model has the highest text-to-image R@1 (11.82) and ImageNet top-1 (30.32)
+of all 40 runs, but 1.2--1.3 points lower image-to-text R@1. A higher fixed temperature
+produces the same trade-off with AdamW (Figure~\ref{fig:temperature}).
+
+The more informative result is where the temperatures end. A warm start does not hold
+them at their starting level: they rise by nearly the same amount as from 0.01. With
+SGD they rise by 0.010 from either start (0.01 to 0.020, and 0.02 to 0.030), and with
+AdamW by 0.016 and 0.014 (0.01 to 0.026, and 0.025 to 0.039). A rise of 0.010 over 30
+updates of size $\eta = 10^{-4}$ means an average gradient of about $-3$, so the
+temperatures are still being pushed upwards when training ends. Their final values are
+set by where they started and by how far 30 small steps can carry them, not by a minimum
+of the iSogCLR objective. The temperatures iSogCLR reports at this scale should
+therefore be read as points on a trajectory rather than as learned optima. The natural
+next step, which we did not run, is a larger $\eta$ that lets the temperatures converge
+within 30 epochs.
+
+\paragraph{Limitations.} Most configurations were run with a single seed; the final
+model has two (19.68 and 19.58). Both the checkpoint (best of six) and the configuration
+(best of 40) were selected on the validation sets, so the reported numbers are
+optimistic estimates of test performance. The hidden test sets are different subsets of
+COCO and ImageNet. Learned temperatures are reported as the mean over the last batch of
+training rather than over all 100k samples.
 \todo{Optional: add validation curves per epoch from \texttt{log.jsonl}, for example to
 show DCL's early peak.}
 
@@ -569,23 +670,26 @@ show DCL's early peak.}
 
 Under a batch size of 128 and 30 epochs, global contrastive losses are clearly better
 than mini-batch losses for CLIP training, by 2.2--3.8 points of the course metric. Most
-of iSogCLR's further gain comes from a higher effective temperature, which a fixed
-temperature of 0.02--0.03 recovers. Optimizer comparisons in this regime depend mostly on
-the learning rate and on decoupled weight decay: Adam with coupled L2 collapses, and SGD
-with a tuned learning rate beats AdamW by 1.8 points. These gains add up: iSogCLR trained
-with tuned SGD is our final model, with a validation average of 19.68 against the course
-baseline's 16.55. Giving the pretrained encoders a lower learning rate than the new
-projection heads is a second simple and effective change, worth 0.8 to 1.3 points with
-AdamW.
+of iSogCLR's further gain comes from a higher effective temperature: a fixed temperature
+recovers most of it with AdamW and all of it with SGD. Optimizer comparisons in this
+regime depend mostly on the learning rate and on decoupled weight decay: Adam with
+coupled L2 collapses, and SGD with a tuned learning rate beats AdamW by 1.8 points.
+iSogCLR and tuned SGD add up, and together they form our final model, with a validation
+average of 19.68 (19.63 over two seeds) against the course baseline's 16.55. Giving the
+pretrained encoders a lower learning rate than the new projection heads is worth 0.8 to
+1.3 points with AdamW but nothing on top of SGD, so a gain measured with one optimizer
+need not carry over to another. Finally, our temperature warm start ties on the average
+and shows that iSogCLR's temperatures are still rising when training ends, which makes a
+larger temperature step size the most promising next experiment.
 
 \section*{Team member contributions}
 
 \todo{Describe every team member's contribution. A member whose contribution is not
 clearly described receives zero.}
 \begin{itemize}
-  \item \todo{Team member 1}: \todo{contribution}
-  \item \todo{Team member 2}: \todo{contribution}
-  \item \todo{Team member 3}: \todo{contribution}
+  \item \textbf{Harshal Muthiyan}: \todo{contribution}
+  \item \textbf{Surya Venkata Naga Sai Vignesh Guturu}: \todo{contribution}
+  \item \textbf{Manikanta Naga Pavan Sai Preetam Jonnakuti}: \todo{contribution}
 \end{itemize}
 
 \bibliographystyle{plainnat}
