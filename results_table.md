@@ -1,12 +1,18 @@
 | Run | Loss | Optimizer | Best / done | COCO I2T R@1 | COCO T2I R@1 | ImageNet Top-1 | Average |
 |---|---|---|---|---|---|---|---|
 | isogclr_sgd_lr5e-2 | isogclr | sgd | 30 / 30 | 17.92 | 11.53 | 29.60 | 19.68 |
+| isogclr_sgd_tauwarm | isogclr | sgd | 30 / 30 | 16.76 | 11.82 | 30.32 | 19.63 |
+| sogclr_sgd_tau0.02 | sogclr | sgd | 30 / 30 | 17.38 | 11.73 | 29.63 | 19.58 |
+| isogclr_sgd_lr5e-2_seed1 | isogclr | sgd | 30 / 30 | 18.06 | 11.47 | 29.20 | 19.58 |
 | isogclr_slowbackbone_seed1 | isogclr | adamw | 30 / 30 | 16.32 | 11.26 | 30.19 | 19.26 |
+| isogclr_sgd_dlr_tauwarm | isogclr | sgd | 25 / 30 | 16.68 | 11.28 | 29.36 | 19.11 |
+| isogclr_sgd_dlr | isogclr | sgd | 30 / 30 | 16.98 | 10.88 | 28.98 | 18.95 |
 | isogclr_slowbackbone | isogclr | adamw | 30 / 30 | 15.26 | 11.29 | 30.03 | 18.86 |
 | sogclr_sgd_lr5e-2 | sogclr | sgd | 30 / 30 | 17.20 | 11.24 | 28.03 | 18.82 |
 | sogclr_sgd_lr1e-1 | sogclr | sgd | 30 / 30 | 15.86 | 11.00 | 28.55 | 18.47 |
 | isogclr | isogclr | adamw | 30 / 30 | 14.36 | 10.62 | 28.65 | 17.88 |
 | isogclr_rho1 | isogclr | adamw | 30 / 30 | 14.44 | 10.64 | 28.49 | 17.86 |
+| isogclr_tauwarm | isogclr | adamw | 30 / 30 | 14.10 | 10.54 | 28.81 | 17.81 |
 | sogclr_slowbackbone | sogclr | adamw | 30 / 30 | 14.46 | 11.02 | 27.91 | 17.80 |
 | isogclr_rho3.5 | isogclr | adamw | 30 / 30 | 14.06 | 10.72 | 28.42 | 17.73 |
 | isogclr_seed1 | isogclr | adamw | 30 / 30 | 13.98 | 10.38 | 28.68 | 17.68 |
@@ -21,6 +27,7 @@
 | sogclr_adamw | sogclr | adamw | 30 / 30 | 13.86 | 10.85 | 26.38 | 17.03 |
 | sogclr_tauanneal | sogclr | adamw | 20 / 30 | 13.74 | 10.19 | 26.77 | 16.90 |
 | sogclr_gamma0.6 | sogclr | adamw | 30 / 30 | 14.36 | 10.44 | 25.25 | 16.68 |
+| sogclr_lion_lr5e-6 | sogclr | lion | 30 / 30 | 13.64 | 9.96 | 26.38 | 16.66 |
 | sogclr_lion_lr1e-5 | sogclr | lion | 30 / 30 | 13.30 | 10.24 | 26.14 | 16.56 |
 | sogclr_tau0.05 | sogclr | adamw | 30 / 30 | 12.08 | 9.66 | 27.25 | 16.33 |
 | sogclr_lion | sogclr | lion | 30 / 30 | 13.26 | 9.98 | 24.74 | 15.99 |
