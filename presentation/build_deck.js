@@ -110,7 +110,12 @@ pres.addSection({ title: S1 });
   const s = newSlide("DARK", S1, "CSCE 633 · Machine Learning · Fall 2026", "Improving Small-Batch CLIP Training");
   txt(s, "Global contrastive losses, temperatures and learning rates at batch size 128",
     { x: L, y: 3.9, w: 7.4, h: 0.9, fontSize: 20, color: NIGHT_BODY });
-  txt(s, "[Team member names] · Texas A&M University", { x: L, y: 5.75, w: 7.4, h: 0.4, fontSize: 16, color: NIGHT_BODY });
+  txt(s, [
+    { text: "Harshal Muthiyan", options: { breakLine: true } },
+    { text: "Surya Venkata Naga Sai Vignesh Guturu", options: { breakLine: true } },
+    { text: "Manikanta Naga Pavan Sai Preetam Jonnakuti", options: { breakLine: true } },
+    { text: "Texas A&M University", options: { paraSpaceBefore: 6 } },
+  ], { x: L, y: 4.95, w: 7.4, h: 1.35, fontSize: 15, color: NIGHT_BODY, valign: "top" });
   card(s, 8.95, 3.25, 3.63, 2.9, NIGHT_CARD, "final score card");
   txt(s, "19.68", { x: 9.3, y: 3.55, w: 3.0, h: 1.0, fontSize: 60, bold: true, fontFace: "+mj-lt", color: C.accent2 });
   txt(s, "validation average of our final model, against 16.55 for the course SogCLR baseline",
@@ -434,10 +439,12 @@ pres.addSection({ title: S4 });
 // ---------- 14. team ----------
 {
   const s = newSlide("DARK", S4, "Team", "Who did what");
-  [1, 2, 3].forEach((n, i) => {
+  const MEMBERS = ["Harshal Muthiyan", "Surya Venkata Naga Sai Vignesh Guturu",
+    "Manikanta Naga Pavan Sai Preetam Jonnakuti"];
+  MEMBERS.forEach((name, i) => {
     const y = 3.35 + i * 0.85;
-    card(s, L, y, 9.5, 0.68, NIGHT_CARD, `member ${n}`);
-    txt(s, [{ text: `[Team member ${n}]`, options: { bold: true, color: HEX.lt1 } },
+    card(s, L, y, 9.5, 0.68, NIGHT_CARD, `member ${i + 1}`);
+    txt(s, [{ text: name, options: { bold: true, color: HEX.lt1 } },
       { text: "  ·  [contribution]", options: { color: NIGHT_BODY } }],
       { x: L + 0.35, y, w: 8.8, h: 0.68, valign: "middle" });
   });
