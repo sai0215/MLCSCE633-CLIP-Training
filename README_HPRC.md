@@ -9,8 +9,8 @@ collect them. For what the code does, see [README.md](README.md).
 | | |
 |---|---|
 | Runs in total | 40, one per line in `configs/experiments.txt` |
-| Finished | 33 (rounds 1 to 3). Results in `results_table.md` and `results_table_full.md` |
-| Still to run | 7: group `round4` |
+| Finished | All 40 (rounds 1 to 4). Results in `results_table.md` and `results_table_full.md` |
+| Still to run | None |
 | One run | 30 epochs of about 781 steps (100k pairs, batch 128), validation every 5 epochs |
 | Resources per run | 1 A100 GPU, 24 CPU cores, 180 GB memory |
 | Time limit per job | 4 hours. A run that is cut off continues where it stopped when resubmitted |
@@ -24,7 +24,7 @@ collect them. For what the code does, see [README.md](README.md).
 | 2 | `seeds` | 2: second seed of the baseline and of `isogclr` | Finished |
 | 2 | `tuning` | 4: Lion and SGD learning rates | Finished |
 | 3 | `round3` | 4: final-model candidates, Lion at a lower learning rate | Finished |
-| 4 | `round4` | 7: changes on top of the best model `isogclr_sgd_lr5e-2`, its second seed, checks of our warm-start idea, Lion's peak | **To run** |
+| 4 | `round4` | 7: changes on top of the best model `isogclr_sgd_lr5e-2`, its second seed, checks of our warm-start idea, Lion's peak | Finished |
 
 Submit everything from **one HPRC account**. Each account has its own
 `$SCRATCH/clip_project/runs`, and the results script only reads one of them.
@@ -170,10 +170,9 @@ commit and push the tables, or copy them to your laptop.
 
 ## 6. Pick and check the final model
 
-The final model is `best.pt` of the run with the highest **Average**. The current
-candidate is `isogclr_sgd_lr5e-2` (19.68). Switch to a round-4 run if it scores
-higher. A gain under about 0.4 is within seed-to-seed noise, but the higher run
-is still the better pick. Before submitting it, evaluate it on its own. The
+The final model is `best.pt` of the run with the highest **Average**. It is
+`isogclr_sgd_lr5e-2` (19.68; 19.58 with seed 1). No round-4 run scored higher:
+`isogclr_sgd_tauwarm` (19.63) and `sogclr_sgd_tau0.02` (19.58) tie with it. Before submitting it, evaluate it on its own. The
 first command should reproduce the numbers in its `log.jsonl`; the second shows
 how much ImageNet changes with CLIP normalisation, since the graders may
 preprocess differently:
