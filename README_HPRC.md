@@ -1,6 +1,6 @@
 # Running the experiments on HPRC
 
-All training and evaluation for this project runs on **Grace** (TAMU HPRC). This
+All training and evaluation for this project runs on **FASTER** (TAMU HPRC). This
 guide says which runs exist, how long they take, and how to submit, watch and
 collect them. For what the code does, see [README.md](README.md).
 
@@ -8,11 +8,11 @@ collect them. For what the code does, see [README.md](README.md).
 
 | | |
 |---|---|
-| Runs in total | 40, one per line in `configs/experiments.txt` |
-| Finished | All 40 (rounds 1 to 4). Results in `results_table.md` and `results_table_full.md` |
+| Runs in total | 41: the 40 in `configs/experiments.txt`, plus `isogclr_sgd_etatau3e-4` submitted by hand (see below) |
+| Finished | All 41 (rounds 1 to 4 and the step-size run). Results in `results_table.md` and `results_table_full.md` |
 | Still to run | None |
 | One run | 30 epochs of about 781 steps (100k pairs, batch 128), validation every 5 epochs |
-| Resources per run | 1 A100 GPU, 24 CPU cores, 180 GB memory |
+| Resources per run | 1 GPU (A100 for most runs, A40 for a few), 24 CPU cores, 180 GB memory |
 | Time limit per job | 4 hours. A run that is cut off continues where it stopped when resubmitted |
 
 | Round | Group | Runs | Status |
@@ -168,14 +168,34 @@ Runs still in progress appear with their best epoch so far, so check that every
 row of **Best / done** ends in `/ 30` before the table goes into the report. Then
 commit and push the tables, or copy them to your laptop.
 
-## 6. Pick and check the final model
+## 6. The final model and the step-size run
 
-The final model is `best.pt` of the run with the highest **Average**. It is
-`isogclr_sgd_lr5e-2` (19.68; 19.58 with seed 1). No round-4 run scored higher:
-`isogclr_sgd_tauwarm` (19.63) and `sogclr_sgd_tau0.02` (19.58) tie with it. Before submitting it, evaluate it on its own. The
-first command should reproduce the numbers in its `log.jsonl`; the second shows
-how much ImageNet changes with CLIP normalisation, since the graders may
-preprocess differently:
+The submitted model is **`best_soup.pt`**, a temperature-diverse weight average (TDWA)
+of three runs' `best.pt`, ⅓ each: `isogclr_sgd_lr5e-2` (19.68), `isogclr_sgd_tauwarm`
+(19.63) and `sogclr_sgd_tau0.02` (19.58). It scores **19.85**. Build and check it:
+
+```bash
+R=$SCRATCH/clip_project/runs
+python scripts/soup.py best_soup.pt \
+  $R/isogclr_sgd_lr5e-2/best.pt:1 $R/isogclr_sgd_tauwarm/best.pt:1 $R/sogclr_sgd_tau0.02/best.pt:1
+sha256sum best_soup.pt      # 45e034c2471285504bb23cad46e348630063971e22a3a3edcc779958e53cc36c
+sbatch slurm/eval.slurm best_soup.pt
+```
+
+The evaluation should print an average of 19.85; it did, twice. See the
+[README](README.md#final-model-best_souppt) for what TDWA is and how to load the file.
+
+After the final model was fixed, one more run tested a three times larger
+temperature step. It is not in `configs/experiments.txt`; it was submitted by hand:
+
+```bash
+sbatch --job-name=isogclr_sgd_etatau3e-4 slurm/train.slurm isogclr_sgd_etatau3e-4 --loss isogclr --rho 2.0 --optimizer sgd --lr 5e-2 --eta_tau 3e-4
+```
+
+It reached 19.85 with final temperatures 0.033 / 0.032, a tie with the final model.
+It is reported in the paper as an experiment, not submitted.
+
+To evaluate any single run on its own, or with CLIP normalisation for ImageNet:
 
 ```bash
 sbatch slurm/eval.slurm $SCRATCH/clip_project/runs/<run>/best.pt
@@ -202,7 +222,7 @@ done
 |---|---|
 | `$SCRATCH/clip_project/code` | This repository. Job logs go to `logs/` here |
 | `$SCRATCH/clip_project/archives` | Course data. Each job unpacks it onto the GPU node's local disk |
-| `$SCRATCH/clip_project/runs/<run>` | `config.json` (arguments), `log.jsonl` (one line per epoch), `best.pt` (best validation weights: the file to submit), `final.pt` (after epoch 30), `last.pt` (resume state, deleted when the run ends) |
+| `$SCRATCH/clip_project/runs/<run>` | `config.json` (arguments), `log.jsonl` (one line per epoch), `best.pt` (best validation weights; three of them are averaged into the submitted `best_soup.pt`), `final.pt` (after epoch 30), `last.pt` (resume state, deleted when the run ends) |
 
 ## Rules
 

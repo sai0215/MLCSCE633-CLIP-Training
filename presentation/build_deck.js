@@ -161,7 +161,7 @@ pres.addSection({ title: S1 });
     txt(s, items.map((t, j) => ({ text: t, options: { bullet: true, breakLine: j < items.length - 1 } })),
       { x: x + 0.35, y: TOP + 0.9, w: cw - 0.7, h: 2.35, fontSize: 16, paraSpaceAfter: 4 });
   });
-  txt(s, [{ text: "Written from scratch in PyTorch; one A100 per run on TAMU’s Grace cluster. Our SogCLR reproduces the course baseline: " },
+  txt(s, [{ text: "Written from scratch in PyTorch; one GPU per run, mostly A100s, on TAMU’s FASTER cluster. Our SogCLR reproduces the course baseline: " },
     { text: "17.03", options: { bold: true } }, { text: " against 16.55." }],
     { x: L, y: 6.0, w: CW, h: 0.6, color: C.text1 });
   s.addNotes(notes.study);

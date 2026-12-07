@@ -59,6 +59,46 @@ The instructor approved submitting a weight-averaged model as long as it can be 
 and evaluated like a single checkpoint. Our best single run, `isogclr_sgd_lr5e-2/best.pt`
 (19.68), is reported in the paper but is not the submitted model.
 
+## Results
+
+41 training runs, all at batch size 128 for 30 epochs. Every run's validation scores
+are in [results_table.md](results_table.md) (main metrics),
+[results_table_full.md](results_table_full.md) (R@5, R@10, ImageNet top-5, final τ)
+and [results_table.tex](results_table.tex); the analysis is in the
+[report](report/report.pdf). Highlights (validation average, %):
+
+| Model | Average |
+|---|---|
+| Course SogCLR baseline (reported by the course) | 16.55 |
+| Our SogCLR reproduction (AdamW) | 17.03 |
+| iSogCLR (AdamW) | 17.88 |
+| SogCLR + SGD, lr 5e-2 | 18.82 |
+| iSogCLR + SGD, lr 5e-2: best single run of the main study | 19.68 |
+| iSogCLR + SGD, 3× temperature step (`isogclr_sgd_etatau3e-4`) | 19.85 |
+| **TDWA of three SGD runs: submitted final model** | **19.85** |
+
+- Global contrastive losses (SogCLR, iSogCLR) beat every mini-batch loss by 2.2–3.8 points.
+- Most of iSogCLR's gain is a higher temperature: a fixed τ recovers most of it with
+  AdamW and all of it with SGD.
+- Optimizer rankings depend on the learning rate and on decoupled weight decay: Adam
+  with L2 decay collapses, tuned SGD beats AdamW by 1.8 points.
+- iSogCLR's per-sample temperatures are still rising after their 30 updates; a 3×
+  larger step moves them to 0.033 and ties the final model.
+- TDWA, our method: every weight-averaged blend beats its ingredients (+0.17 over
+  the best single run, within our 0.4 noise threshold).
+
+## Team
+
+We worked on the project together and jointly conceived TDWA; each member led one part
+(details in the report).
+
+- **Harshal Muthiyan**: training system, SogCLR baseline and loss comparison; TDWA
+  averaging code.
+- **Manikanta Naga Pavan Sai Preetam Jonnakuti**: experimental study on HPRC and its
+  findings; every TDWA blend run.
+- **Surya Venkata Naga Sai Vignesh Guturu**: temperature warm start, best single model;
+  TDWA formulation and final model.
+
 ## Layout
 
 | Path | Contents |
@@ -69,13 +109,17 @@ and evaluated like a single checkpoint. Our best single run, `isogclr_sgd_lr5e-2
 | `configs/experiments.txt` | the list of runs |
 | `scripts/` | data download, weight prefetch, result tables, `soup.py` (TDWA weight averaging) |
 | `tests/` | checks of the losses against the formulas |
+| `results_table*.md`, `results_table.tex` | validation results of all 41 runs |
+| `report/` | the report (`report.pdf`) and its LaTeX source |
+| `presentation/` | the slides (`CLIP_presentation.pptx` and `.pdf`), built by `build_deck.js` with speaker notes from `notes.json` |
+| `README_HPRC.md` | the HPRC guide: every run, time estimates, troubleshooting, the final model |
 
 ## Running on HPRC
 
-For the remaining runs, with run counts, time estimates and troubleshooting, follow
+For the full list of runs, with time estimates and troubleshooting, follow
 [README_HPRC.md](README_HPRC.md). The steps below are the original first-time setup.
 
-The scripts target **Grace** (A100, `gpu` partition) and use ModuLair, following
+The scripts target **FASTER** (`gpu` partition; A100 for most of our runs, A40 for a few) and use ModuLair, following
 HPRC's Spring 2026
 [environment training](https://hprc.tamu.edu/files/training/2026/Spring/Setting_Up_Coding_Environments_for_HPC.pdf).
 Check module names (`ml spider Python`), partition and GPU names against the
@@ -85,7 +129,7 @@ current HPRC documentation before the first submission.
 
 ```bash
 rsync -av --exclude venv --exclude .git --exclude __pycache__ \
-  ./ <netid>@grace.hprc.tamu.edu:/scratch/user/<netid>/clip_project/code/
+  ./ <netid>@faster.hprc.tamu.edu:/scratch/user/<netid>/clip_project/code/
 ```
 
 Or push to a private Git repository and clone it on the cluster.
@@ -126,6 +170,8 @@ bash slurm/submit.sh seeds                               # second seed: baseline
 bash slurm/submit.sh tuning                              # Lion and SGD learning rates
 bash slurm/submit.sh round3                              # final-model candidates, Lion lr 1e-5
 bash slurm/submit.sh round4                              # SGD + DLR, temperature warm start, seeds
+sbatch --job-name=isogclr_sgd_etatau3e-4 slurm/train.slurm isogclr_sgd_etatau3e-4 \
+  --loss isogclr --rho 2.0 --optimizer sgd --lr 5e-2 --eta_tau 3e-4   # 3x temperature step (by hand)
 ```
 
 `train.slurm` asks for 4 hours. If a run hits the time limit, submit the same
@@ -153,7 +199,7 @@ To plot learning curves locally, copy the logs (small files; `runs/` is gitignor
 
 ```bash
 rsync -av --include '*/' --include 'log.jsonl' --include 'config.json' --exclude '*' \
-  <netid>@grace.hprc.tamu.edu:/scratch/user/<netid>/clip_project/runs/ ./runs/
+  <netid>@faster.hprc.tamu.edu:/scratch/user/<netid>/clip_project/runs/ ./runs/
 ```
 
 ## Suggested order
@@ -171,6 +217,10 @@ rsync -av --include '*/' --include 'log.jsonl' --include 'config.json' --exclude
 7. **round4**: changes on top of the best model (discriminative learning rates with
    SGD, a temperature warm start for iSogCLR, both), its second seed, and checks of
    the warm start and the temperature finding.
+8. **TDWA**: average the weights of three of the best SGD runs with `scripts/soup.py`
+   (see [Final model](#final-model-best_souppt)), and evaluate the result.
+9. **Step-size run**: `isogclr_sgd_etatau3e-4`, which tests whether iSogCLR's
+   temperatures are limited by their step size.
 
 ## Differences from the course codebase
 
@@ -209,8 +259,10 @@ All training and evaluation for the project runs on HPRC; this is only for
 editing and running the tests. On macOS, pass `--workers 0` to `train.py` and `eval.py`. With worker processes
 the script can hang at exit, waiting on PyTorch's `torch_shm_manager` helper.
 
-## Report
+## Report and presentation
 
-`template/template.tex` loads `neurips_2023`, so rename
-`template/neurips_2023 (1).sty` to `neurips_2023.sty` before compiling. The
-report needs 5+ pages and a description of every member's contribution.
+- Report: [report/report.pdf](report/report.pdf) (14 pages, NeurIPS style). Rebuild with
+  `cd report && tectonic report.tex`.
+- Slides: [presentation/CLIP_presentation.pdf](presentation/CLIP_presentation.pdf), and the
+  `.pptx` with speaker notes. Rebuild with `node presentation/build_deck.js` (needs
+  `pptxgenjs`), then `python3 presentation/postprocess.py presentation/CLIP_presentation.pptx`.

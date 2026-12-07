@@ -96,7 +96,7 @@ step size moves them further and ties our best result. Our main
 methodological contribution is temperature-diverse weight averaging (TDWA), a new way to
 combine runs that tie on the average but trade off the three metrics differently because
 of their temperature: it averages the weights of runs that differ only in how the
-contrastive temperature is set, giving one network at the cost of one. Every blend we
+contrastive temperature is set, giving one network with the inference cost of one model. Every blend we
 evaluated beats all of its ingredients, and keeps most of each ingredient's strength
 rather than splitting the difference. Our final model, a uniform TDWA of three runs,
 reaches 19.85, a 20\% relative improvement over the course baseline.
@@ -293,7 +293,7 @@ with both together, and with the warm start.
 \paragraph{Motivation.} The temperature decides how sharply the contrastive loss
 concentrates on the hardest negatives, and our experiments show that it also decides
 which metric a model is good at. Runs that differ only in how the temperature is set
-reach almost the same average through different trade-offs: lower temperatures favour
+reach almost the same average through different trade-offs: lower temperatures favor
 image-to-text retrieval, higher ones text-to-image retrieval and ImageNet
 (Sections~\ref{sec:temp} and~\ref{sec:warm}). Three of our best SGD runs tie within 0.1
 points on the average, yet differ by up to 1.2 points on image-to-text R@1 and 0.7 on
@@ -390,17 +390,17 @@ ImageNet statistics while training uses CLIP statistics. The course metric, whic
 the \emph{average}, is the mean of I2T R@1, T2I R@1 and ImageNet top-1 accuracy.
 
 \paragraph{Training and model selection.} Every run uses batch size 128 for 30 epochs
-(about 23,400 iterations) on one NVIDIA A100 GPU of the TAMU HPRC Grace cluster, with bfloat16
+(about 23,400 iterations) on one NVIDIA GPU of the TAMU HPRC FASTER cluster (an A100 for most runs, an A40 for a few), with bfloat16
 mixed precision. We evaluate after epochs 5, 10, \ldots, 30 and keep the checkpoint with
 the highest validation average; tables report that checkpoint and its epoch.
 
 \paragraph{Run-to-run noise.} We repeated four configurations with a second seed: the
-SogCLR baseline, iSogCLR, iSogCLR with discriminative learning rates, and the final
-model. Their averages moved by 0.09, 0.20, 0.40 and 0.10 points. I2T R@1, measured on only 5,000 images, is the
+SogCLR baseline, iSogCLR, iSogCLR with discriminative learning rates, and the best single model. Their averages moved by 0.09, 0.20, 0.40 and 0.10 points. I2T R@1, measured on only 5,000 images, is the
 noisiest metric and moved by up to 1.06. We therefore treat differences below about
 0.4 points as ties.
 
 \subsection{Loss functions}
+\label{sec:losses}
 
 \begin{table}[t]
   \caption{Loss functions, all trained with AdamW. Validation results in \%. ``Best ep.''
@@ -632,7 +632,7 @@ above AdamW and the highest image-to-text recall of any SogCLR run (17.20), and 
 close at $10^{-1}$ (18.47, within noise, with higher ImageNet accuracy and lower
 retrieval). Lion improves in the opposite direction, as its learning rate falls: it
 collapses at $10^{-4}$, peaks at epoch 5 at $5\times10^{-5}$, and reaches 16.56 at
-$10^{-5}$ and 16.66 at $5\times10^{-6}$. It has levelled off about 0.4 below AdamW. Our
+$10^{-5}$ and 16.66 at $5\times10^{-6}$. It has leveled off about 0.4 below AdamW. Our
 conclusion is that a comparison of optimizers at fixed default learning rates says
 little about the optimizers themselves.
 
@@ -910,7 +910,7 @@ epoch 20, but the cold start catches up over the last ten epochs, and they finis
 (19.63 against 19.68). DCL, the $\gamma = 1$ limit of SogCLR, starts higher than SogCLR
 (14.60 against 13.05 at epoch 5) and then declines steadily to 13.69, which is why its
 best checkpoint is the one from epoch 5 (Table~\ref{tab:losses}). Neither the SogCLR
-baseline nor our best single model has levelled off: they gain 0.26 and 0.20 points
+baseline nor our best single model has leveled off: they gain 0.26 and 0.20 points
 over the last five epochs, so both would likely improve with more epochs than the
 course allows.
 
@@ -959,17 +959,16 @@ We worked on the project together, and each member led one of its three parts.
 \begin{itemize}
   \item \textbf{Harshal Muthiyan} led the training system, the baseline and the loss
         comparison: built the CLIP training and evaluation pipeline in PyTorch;
-        implemented the six losses and five optimizers; made SogCLR stable at
+        implemented the five losses and five optimizers; made SogCLR stable at
         $\tau = 0.01$ by keeping its moving averages in the log domain; reproduced the
         course SogCLR baseline (17.03 against 16.55); ran the loss comparison
-        (Section~\ref{sec:experiments}); and, for TDWA, implemented the weight averaging
+        (Section~\ref{sec:losses}); and, for TDWA, implemented the weight averaging
         (\texttt{scripts/soup.py}) and checked that the averaged model loads and
         evaluates like a single checkpoint.
   \item \textbf{Manikanta Naga Pavan Sai Preetam Jonnakuti} led the large-scale
-        experimental study: ran and evaluated most of our training runs on TAMU's HPRC
-        Grace cluster, including the learning-rate sweeps for SGD and Lion, the
+        experimental study: ran and evaluated most of our training runs on TAMU's HPRC FASTER cluster, including the learning-rate sweeps for SGD and Lion, the
         ablations of $\tau$, $\gamma$, $\rho$ and augmentation, and the second seeds that
-        set our noise threshold; identified and analysed the temperature, weight-decay,
+        set our noise threshold; identified and analyzed the temperature, weight-decay,
         learning-rate and learning-curve findings; tested discriminative learning
         rates; and, for TDWA, ran and evaluated every blend, including the final model.
   \item \textbf{Surya Venkata Naga Sai Vignesh Guturu} led the new methods and the final
@@ -984,6 +983,9 @@ All three of us jointly conceived temperature-diverse weight averaging (TDWA), p
 the experiments and interpreted the results. Each of us wrote the report sections on
 our own part, and all three reviewed the report and the presentation.
 
+% Compact reference list
+\renewcommand{\bibfont}{\small}
+\setlength{\bibsep}{2pt plus 1pt}
 \bibliographystyle{plainnat}
 \bibliography{references}
 
