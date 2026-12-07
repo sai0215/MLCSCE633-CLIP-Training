@@ -42,7 +42,14 @@ def tokenize(tokenizer, texts):
 
 
 class RandAugmentLite:
-    """Two random ops, each applied with probability 0.5, at the course code's magnitude 7/10."""
+    """Two random ops, each applied with probability 0.5, at the course code's magnitude 7/10.
+
+    The constants below are that magnitude converted with the course code's formulas:
+        brightness, sharpness   enhance factor 1.8 * 7/10 + 0.1 = 1.36
+        shear                   0.3 * 7/10 = 0.21, i.e. about 12 degrees
+        translate               10 px * 7/10 = 7 px
+        rotate                  30 degrees * 7/10 = 21 degrees
+    """
 
     OPS = ("identity", "autocontrast", "equalize", "brightness", "sharpness",
            "shear_x", "shear_y", "translate_x", "translate_y", "rotate")
