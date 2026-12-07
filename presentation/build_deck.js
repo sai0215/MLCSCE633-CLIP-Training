@@ -503,17 +503,19 @@ pres.addSection({ title: S4 });
 // ---------- 14. team ----------
 {
   const s = newSlide("DARK", S4, "Team", "Who did what");
-  const MEMBERS = ["Harshal Muthiyan", "Surya Venkata Naga Sai Vignesh Guturu",
-    "Manikanta Naga Pavan Sai Preetam Jonnakuti"];
-  MEMBERS.forEach((name, i) => {
-    const y = 3.35 + i * 0.85;
-    card(s, L, y, 9.5, 0.68, NIGHT_CARD, `member ${i + 1}`);
-    txt(s, [{ text: name, options: { bold: true, color: HEX.lt1 } },
-      { text: "  ·  [contribution]", options: { color: NIGHT_BODY } }],
-      { x: L + 0.35, y, w: 8.8, h: 0.68, valign: "middle" });
+  const MEMBERS = [
+    ["Harshal Muthiyan", "Training system, SogCLR baseline and loss comparison · TDWA averaging code"],
+    ["Manikanta Naga Pavan Sai Preetam Jonnakuti", "Experimental study on HPRC and its findings · every TDWA blend run"],
+    ["Surya Venkata Naga Sai Vignesh Guturu", "Temperature warm start, best single model · TDWA formulation and final model"]];
+  MEMBERS.forEach(([name, role], i) => {
+    const y = 2.95 + i * 0.98;
+    card(s, L, y, CW, 0.84, NIGHT_CARD, `member ${i + 1}`);
+    txt(s, [{ text: name, options: { bold: true, fontSize: 16, color: HEX.lt1, breakLine: true } },
+      { text: role, options: { fontSize: 14, color: NIGHT_BODY } }],
+      { x: L + 0.35, y, w: CW - 0.7, h: 0.84, valign: "middle" });
   });
-  txt(s, "Thank you for watching. Every run’s results are in our report.",
-    { x: L, y: 6.15, w: 9.5, h: 0.5, fontSize: 20, color: C.background1 });
+  txt(s, "Together: we conceived TDWA, planned the experiments and wrote the report. Thank you for watching.",
+    { x: L, y: 6.05, w: CW, h: 0.5, fontSize: 18, color: C.background1 });
   s.addNotes(notes.team);
 }
 

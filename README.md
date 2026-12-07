@@ -5,6 +5,60 @@ Train a ResNet-50 + DistilBERT image-text model on the 100k CC3M subset
 Score = mean of COCO image-to-text R@1, COCO text-to-image R@1 and ImageNet
 zero-shot top-1.
 
+## Final model: `best_soup.pt`
+
+Our submitted model is `best_soup.pt` (363 MB, submitted alongside this code; model
+files are not in git). It is a temperature-diverse weight average (TDWA): the uniform
+average of the weights of three 30-epoch runs that share the seed and differ only in
+how the contrastive temperature is set. See Section 3.5 of the report.
+
+| Ingredient (weight ⅓ each) | Run | Validation average |
+|---|---|---|
+| A: iSogCLR, per-sample τ from 0.01, SGD lr 5e-2 | `isogclr_sgd_lr5e-2` | 19.68 |
+| B: iSogCLR, per-sample τ warm-started at 0.02, SGD lr 5e-2 | `isogclr_sgd_tauwarm` | 19.63 |
+| C: SogCLR, fixed τ = 0.02, SGD lr 5e-2 | `sogclr_sgd_tau0.02` | 19.58 |
+
+Validation results of `best_soup.pt`, evaluated twice on HPRC with identical results:
+
+| I2T R@1 | I2T R@5 | I2T R@10 | T2I R@1 | T2I R@5 | T2I R@10 | ImageNet top-1 | top-5 | **Average** |
+|---|---|---|---|---|---|---|---|---|
+| 17.74 | 38.86 | 50.18 | 11.77 | 29.00 | 39.75 | 30.04 | 50.54 | **19.85** |
+
+SHA-256: `45e034c2471285504bb23cad46e348630063971e22a3a3edcc779958e53cc36c`
+(check with `shasum -a 256 -c SHA256SUMS`).
+
+**Load it.** The file holds `{"model": state_dict, "soup": recipe}`, with the same module
+names as the course codebase (`visual_encoder`, `vision_proj`, `text_encoder`,
+`text_proj`). The network has no temperature parameter; evaluation ranks by cosine
+similarity of the normalized embeddings.
+
+```python
+import torch
+from clipx.model import DualEncoder
+
+model = DualEncoder(pretrained=False)
+model.load_state_dict(torch.load("best_soup.pt", map_location="cpu", weights_only=True)["model"])
+```
+
+**Evaluate it.**
+
+```bash
+python eval.py --checkpoint best_soup.pt --data_root <data>     # any machine with the data
+sbatch slurm/eval.slurm /path/to/best_soup.pt                   # on HPRC
+```
+
+**Rebuild it** from the three runs' checkpoints (the weights are normalized to sum to 1):
+
+```bash
+R=$SCRATCH/clip_project/runs
+python scripts/soup.py best_soup.pt \
+  $R/isogclr_sgd_lr5e-2/best.pt:1 $R/isogclr_sgd_tauwarm/best.pt:1 $R/sogclr_sgd_tau0.02/best.pt:1
+```
+
+The instructor approved submitting a weight-averaged model as long as it can be loaded
+and evaluated like a single checkpoint. Our best single run, `isogclr_sgd_lr5e-2/best.pt`
+(19.68), is reported in the paper but is not the submitted model.
+
 ## Layout
 
 | Path | Contents |
@@ -13,7 +67,7 @@ zero-shot top-1.
 | `clipx/` | model, losses, optimizers, data, metrics |
 | `slurm/` | HPRC setup and job scripts; paths and modules are in `slurm/env.sh` |
 | `configs/experiments.txt` | the list of runs |
-| `scripts/` | data download, weight prefetch, result tables |
+| `scripts/` | data download, weight prefetch, result tables, `soup.py` (TDWA weight averaging) |
 | `tests/` | checks of the losses against the formulas |
 
 ## Running on HPRC
@@ -90,9 +144,10 @@ sbatch slurm/eval.slurm $SCRATCH/clip_project/runs/<run>/best.pt
 sbatch slurm/eval.slurm $SCRATCH/clip_project/runs/<run>/best.pt --zs_norm clip
 ```
 
-`best.pt` holds `{"model": state_dict}` with the same module names as the course
-codebase. Submit it together with the code. Before submitting, check with
-`eval.slurm` that it reproduces the numbers in its `log.jsonl`.
+Each run's `best.pt` holds `{"model": state_dict}` with the same module names as the
+course codebase. The submitted model is the TDWA average of three of them (see
+[Final model](#final-model-best_souppt)); check any checkpoint with `eval.slurm` before
+relying on it.
 
 To plot learning curves locally, copy the logs (small files; `runs/` is gitignored):
 

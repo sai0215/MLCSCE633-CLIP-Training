@@ -698,8 +698,8 @@ effects.
   \caption{Full validation metrics (\%) of the best models. R@5 and R@10 are recall at
   5 and 10; top-5 is ImageNet top-5 accuracy. SGD uses learning rate $5\times10^{-2}$;
   DLR is discriminative learning rates; the warm start initializes every temperature
-  at 0.02. The final model is the TDWA of three SGD runs (Section~\ref{sec:tdwa}), for
-  which we evaluated only the course metrics.}
+  at 0.02. The final model is the TDWA of three SGD runs (Section~\ref{sec:tdwa}),
+  evaluated from the submitted checkpoint.}
   \label{tab:final}
   \centering
   \small
@@ -716,13 +716,13 @@ effects.
     SogCLR + SGD               & 17.20 & 38.28 & 50.48 & 11.24 & 28.46 & 39.08 & 28.03 & 47.66 & 18.82 \\
     iSogCLR + DLR              & 15.26 & 35.16 & 47.90 & 11.29 & 27.97 & 38.55 & 30.03 & 50.36 & 18.86 \\
     \quad second seed          & 16.32 & 36.68 & 48.70 & 11.26 & 28.27 & 39.14 & 30.19 & 49.62 & 19.26 \\
-    iSogCLR + SGD, warm start  & 16.76 & 38.44 & 50.40 & 11.82 & \textbf{28.87} & \textbf{39.44} & \textbf{30.32} & \textbf{50.93} & 19.63 \\
+    iSogCLR + SGD, warm start  & 16.76 & 38.44 & 50.40 & 11.82 & 28.87 & 39.44 & \textbf{30.32} & \textbf{50.93} & 19.63 \\
     iSogCLR + SGD, $3\times$ step $\eta$ & 17.52 & 39.30 & 50.12 & \textbf{11.89} & 28.55 & 39.29 & 30.13 & 50.89 & \textbf{19.85} \\
     \midrule
     iSogCLR + SGD (best single) & 17.92 & \textbf{39.50} & 50.72 & 11.53 & 28.40 & 38.83 & 29.60 & 49.96 & 19.68 \\
     \quad second seed          & \textbf{18.06} & 38.94 & \textbf{50.74} & 11.47 & 28.26 & 38.79 & 29.20 & 49.17 & 19.58 \\
     \midrule
-    TDWA of three SGD runs (final) & 17.74 & --    & --    & 11.77 & --    & --    & 30.04 & --    & \textbf{19.85} \\
+    TDWA of three SGD runs (final) & 17.74 & 38.86 & 50.18 & 11.77 & \textbf{29.00} & \textbf{39.75} & 30.04 & 50.54 & \textbf{19.85} \\
     \bottomrule
   \end{tabular}
 \end{table}
@@ -735,7 +735,8 @@ our best single model, is iSogCLR trained with SGD at learning rate $5\times10^{
 reaches 19.68, 2.65 points above our SogCLR baseline and 3.13 points (19\% relative)
 above the course SogCLR number; a second seed scores 19.58 (mean 19.63). Both seeds have
 the best image-to-text recall at every cutoff, while the warm-started variant
-(Section~\ref{sec:warm}) has the best text-to-image recall and ImageNet accuracy. The
+(Section~\ref{sec:warm}) has the best ImageNet accuracy, and the final model the best
+text-to-image recall at 5 and 10. The
 best single model's two ingredients add up almost exactly. iSogCLR adds 0.85 points with AdamW
 and 0.86 with SGD, and tuned SGD adds 1.79 to SogCLR and 1.80 to iSogCLR, so their sum
 predicts 19.67. Two other SGD runs tie with it: SogCLR with a fixed temperature of 0.02
@@ -954,13 +955,34 @@ of 19.85, against the course baseline's 16.55.
 
 \section*{Team member contributions}
 
-\todo{Describe every team member's contribution. A member whose contribution is not
-clearly described receives zero.}
+We worked on the project together, and each member led one of its three parts.
 \begin{itemize}
-  \item \textbf{Harshal Muthiyan}: \todo{contribution}
-  \item \textbf{Surya Venkata Naga Sai Vignesh Guturu}: \todo{contribution}
-  \item \textbf{Manikanta Naga Pavan Sai Preetam Jonnakuti}: \todo{contribution}
+  \item \textbf{Harshal Muthiyan} led the training system, the baseline and the loss
+        comparison: built the CLIP training and evaluation pipeline in PyTorch;
+        implemented the six losses and five optimizers; made SogCLR stable at
+        $\tau = 0.01$ by keeping its moving averages in the log domain; reproduced the
+        course SogCLR baseline (17.03 against 16.55); ran the loss comparison
+        (Section~\ref{sec:experiments}); and, for TDWA, implemented the weight averaging
+        (\texttt{scripts/soup.py}) and checked that the averaged model loads and
+        evaluates like a single checkpoint.
+  \item \textbf{Manikanta Naga Pavan Sai Preetam Jonnakuti} led the large-scale
+        experimental study: ran and evaluated most of our training runs on TAMU's HPRC
+        Grace cluster, including the learning-rate sweeps for SGD and Lion, the
+        ablations of $\tau$, $\gamma$, $\rho$ and augmentation, and the second seeds that
+        set our noise threshold; identified and analysed the temperature, weight-decay,
+        learning-rate and learning-curve findings; tested discriminative learning
+        rates; and, for TDWA, ran and evaluated every blend, including the final model.
+  \item \textbf{Surya Venkata Naga Sai Vignesh Guturu} led the new methods and the final
+        model: proposed the temperature warm start; derived the gradient and entropy
+        argument for why iSogCLR's temperatures cannot converge in 30 updates, and tested
+        it with a three times larger temperature step; built the best single model
+        (19.68); and, for TDWA, wrote down the formulation and the analysis of why
+        temperature-diverse runs can be averaged, fixed the uniform three-way recipe
+        before any blend was scored, and chose it as the final model (19.85).
 \end{itemize}
+All three of us jointly conceived temperature-diverse weight averaging (TDWA), planned
+the experiments and interpreted the results. Each of us wrote the report sections on
+our own part, and all three reviewed the report and the presentation.
 
 \bibliographystyle{plainnat}
 \bibliography{references}
