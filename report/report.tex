@@ -77,7 +77,7 @@ We train a CLIP-style dual encoder (ResNet-50 and DistilBERT) on a 100k-pair sub
 CC3M under the course constraints of batch size 128 and 30 epochs, and evaluate COCO
 retrieval and ImageNet zero-shot accuracy. We reimplement five contrastive losses (CLIP
 with fixed and learned temperature, DCL, SigLIP, SogCLR and iSogCLR) and five optimizers
-(AdamW, Adam, RAdam, Lion and SGD), and report 40 training runs that cover losses,
+(AdamW, Adam, RAdam, Lion and SGD), and report 41 training runs that cover losses,
 optimizer learning-rate sweeps, hyperparameter ablations and repeated seeds. The global
 contrastive losses beat every mini-batch loss by 2.2--3.8 points of the course metric.
 Two controlled studies explain where the remaining gains come from. First, iSogCLR's
@@ -91,7 +91,8 @@ exactly, and it reaches a validation average of 19.68 (19.58 with a second seed)
 rates (slower pretrained encoders, faster projection heads) add 0.8--1.3 points with
 AdamW but do not help on top of SGD. Finally, we propose warm-starting iSogCLR's
 temperatures. The warm start ties on the average, but it shows that the learned
-temperatures are limited by how few updates they receive, not converged. Our main
+temperatures are limited by how few updates they receive, not converged; tripling their
+step size moves them further and ties our best result. Our main
 methodological contribution is temperature-diverse weight averaging (TDWA), a new way to
 combine runs that tie on the average but trade off the three metrics differently because
 of their temperature: it averages the weights of runs that differ only in how the
@@ -132,7 +133,7 @@ contributions are:
         SogCLR baseline (validation average 17.03 against 16.55 reported by the course),
         with SogCLR's moving averages kept in the log domain so that the loss stays finite
         at temperature 0.01 (Section~\ref{sec:method}).
-  \item 40 runs comparing losses, optimizers with learning-rate sweeps,
+  \item 41 runs comparing losses, optimizers with learning-rate sweeps,
         hyperparameter ablations and repeated seeds (Section~\ref{sec:experiments}).
   \item Two analyses: iSogCLR's gain is mostly a higher effective temperature (with SGD,
         a fixed temperature recovers all of it), and optimizer comparisons in this
@@ -500,8 +501,9 @@ trained SogCLR with fixed temperatures of 0.02, 0.025, 0.03 and 0.05 with AdamW
   \caption{Temperature experiments. ``Start'' and ``end'' give the temperature at
   initialization and at the end of training. For iSogCLR, the end value is the mean
   over the last training batch, and images and texts agree to within 0.001. SogCLR
-  keeps its temperature fixed. SGD uses learning rate $5\times10^{-2}$. Validation
-  results in \%.}
+  keeps its temperature fixed. SGD uses learning rate $5\times10^{-2}$; the $3\times$ step
+  run updates the temperatures with $\eta = 3\times10^{-4}$ instead of $10^{-4}$.
+  Validation results in \%.}
   \label{tab:temp}
   \centering
   \small
@@ -511,9 +513,10 @@ trained SogCLR with fixed temperatures of 0.02, 0.025, 0.03 and 0.05 with AdamW
     \midrule
     SogCLR, fixed $\tau$      & SGD   & 0.01  & 0.01  & 17.20 & 11.24 & 28.03 & 18.82 \\
     SogCLR, fixed $\tau$      & SGD   & 0.02  & 0.02  & 17.38 & 11.73 & 29.63 & 19.58 \\
-    iSogCLR                   & SGD   & 0.01  & 0.020 & 17.92 & 11.53 & 29.60 & \textbf{19.68} \\
+    iSogCLR                   & SGD   & 0.01  & 0.020 & 17.92 & 11.53 & 29.60 & 19.68 \\
     \quad second seed         & SGD   & 0.01  & 0.020 & \textbf{18.06} & 11.47 & 29.20 & 19.58 \\
-    iSogCLR, warm start       & SGD   & 0.02  & 0.030 & 16.76 & \textbf{11.82} & \textbf{30.32} & 19.63 \\
+    iSogCLR, warm start       & SGD   & 0.02  & 0.030 & 16.76 & 11.82 & \textbf{30.32} & 19.63 \\
+    iSogCLR, $3\times$ step $\eta$ & SGD & 0.01  & 0.033 & 17.52 & \textbf{11.89} & 30.13 & \textbf{19.85} \\
     \midrule
     iSogCLR                   & AdamW & 0.01  & 0.026 & 14.36 & 10.62 & 28.65 & 17.88 \\
     \quad second seed         & AdamW & 0.01  & 0.026 & 13.98 & 10.38 & 28.68 & 17.68 \\
@@ -713,7 +716,8 @@ effects.
     SogCLR + SGD               & 17.20 & 38.28 & 50.48 & 11.24 & 28.46 & 39.08 & 28.03 & 47.66 & 18.82 \\
     iSogCLR + DLR              & 15.26 & 35.16 & 47.90 & 11.29 & 27.97 & 38.55 & 30.03 & 50.36 & 18.86 \\
     \quad second seed          & 16.32 & 36.68 & 48.70 & 11.26 & 28.27 & 39.14 & 30.19 & 49.62 & 19.26 \\
-    iSogCLR + SGD, warm start  & 16.76 & 38.44 & 50.40 & \textbf{11.82} & \textbf{28.87} & \textbf{39.44} & \textbf{30.32} & \textbf{50.93} & 19.63 \\
+    iSogCLR + SGD, warm start  & 16.76 & 38.44 & 50.40 & 11.82 & \textbf{28.87} & \textbf{39.44} & \textbf{30.32} & \textbf{50.93} & 19.63 \\
+    iSogCLR + SGD, $3\times$ step $\eta$ & 17.52 & 39.30 & 50.12 & \textbf{11.89} & 28.55 & 39.29 & 30.13 & 50.89 & \textbf{19.85} \\
     \midrule
     iSogCLR + SGD (best single) & 17.92 & \textbf{39.50} & 50.72 & 11.53 & 28.40 & 38.83 & 29.60 & 49.96 & 19.68 \\
     \quad second seed          & \textbf{18.06} & 38.94 & \textbf{50.74} & 11.47 & 28.26 & 38.79 & 29.20 & 49.17 & 19.58 \\
@@ -738,7 +742,11 @@ predicts 19.67. Two other SGD runs tie with it: SogCLR with a fixed temperature 
 (19.58, Section~\ref{sec:temp}) and iSogCLR with the warm start (19.63). Among single
 runs we rank the first-seed model highest because it has the highest average and the
 best image-to-text recall. Rather than choosing among these three near-tied runs, the
-final model averages all of them.
+final model averages all of them. One later run scores higher than our best single
+model: iSogCLR with a three times larger temperature step reaches 19.85
+(Section~\ref{sec:warm}). It ties the final model, and its 0.17-point lead over the best
+single model is within noise; it finished after the final model had been fixed and
+approved, so we report it as an experiment and keep the final model unchanged.
 
 The best AdamW model is iSogCLR with discriminative learning rates, at 18.86 and 19.26
 over two seeds (mean 19.06). It leads the best single model by 0.4--1.0 points on
@@ -761,8 +769,8 @@ that the head learning rate of $1.25\times10^{-1}$ is simply too high.
 Table~\ref{tab:temp} reports the warm start. On the average it is a tie: with SGD it
 scores 19.63, exactly the mean of the two cold-start seeds, and with AdamW 17.81,
 against 17.88 and 17.68. It does shift the balance between the metrics. With SGD, the
-warm-started model has the highest text-to-image R@1 (11.82) and ImageNet top-1 (30.32)
-of all 40 runs, but 1.2--1.3 points lower image-to-text R@1. A higher fixed temperature
+warm-started model has the highest ImageNet top-1 (30.32) of all 41 runs and the
+second-highest text-to-image R@1 (11.82), but 1.2--1.3 points lower image-to-text R@1. A higher fixed temperature
 produces the same trade-off with AdamW (Figure~\ref{fig:temperature}).
 
 The more informative result is where the temperatures end. A warm start does not hold
@@ -777,19 +785,30 @@ therefore be read as points on a trajectory rather than as learned optima: to fi
 order the final temperature is $\tau_i^{(0)} + 30\,\eta\,|\bar g|$, which with
 $|\bar g| \approx 3$ predicts the 0.019--0.020 we observe with SGD.
 
-A larger $\eta$ would not simply fix this. With $u_i$ replaced by its mini-batch
-estimate, the gradient in Equation~(\ref{eq:isogclr-grad}) equals
-$\rho - \log(m-1) + H(w_i)$, where $H(w_i)$ is the entropy of anchor $i$'s weights over
-its $m-1 = 127$ negatives. It vanishes only when $H(w_i) = \log(m-1) - \rho$, that is,
-when the weight is spread over about $127\,e^{-2} \approx 17$ negatives. An average
-gradient near $-3$ means $H(w_i)$ is close to zero: almost all of the weight sits on one
-or two of the hardest negatives, and reaching the resting point would require much
-hotter temperatures, possibly above the cap of 0.05. Our runs show that hotter
-temperatures hurt: the warm-started model, which ends at 0.030, loses image-to-text
-recall, and a fixed $\tau = 0.05$ scores 16.33. A converged iSogCLR with $\rho = 2$
-would therefore likely end too hot. At this scale its benefit comes from the
-temperature level its 30 updates happen to reach, which a fixed $\tau = 0.02$ matches
-(19.58 against 19.63 over two seeds).
+Where is the resting point? With $u_i$ replaced by its mini-batch estimate, the gradient
+in Equation~(\ref{eq:isogclr-grad}) equals $\rho - \log(m-1) + H(w_i)$, where $H(w_i)$
+is the entropy of anchor $i$'s weights over its $m-1 = 127$ negatives. It vanishes only
+when $H(w_i) = \log(m-1) - \rho$, that is, when the weight is spread over about
+$127\,e^{-2} \approx 17$ negatives. An average gradient near $-3$ means $H(w_i)$ is close
+to zero: almost all of the weight sits on one or two of the hardest negatives, and the
+resting point lies at much hotter temperatures, possibly above the cap of 0.05, where a
+fixed temperature scores only 16.33.
+
+We tested this with one more run that triples the temperature step to
+$\eta = 3\times10^{-4}$ and changes nothing else (Table~\ref{tab:temp}). The
+temperatures rise by 0.023, to 0.033 for images and 0.032 for texts: 2.3 times the rise
+at $\eta = 10^{-4}$, not 3 times. The average gradient therefore falls from about $-3.3$
+to $-2.6$. As the temperatures rise, the weights spread over more negatives and the
+gradient shrinks, as the equation predicts, but they are still far from the resting
+point after 30 updates. The run reaches 19.85, the highest average of any single run and
+0.17 above the same model with $\eta = 10^{-4}$, within our noise threshold.
+Image-to-text R@1 falls by 0.40 to 17.52, while text-to-image R@1 (11.89, the highest of
+all 41 runs) and ImageNet top-1 (30.13) rise. This confirms part of our expectation, that
+hotter temperatures trade image-to-text recall for text-to-image retrieval and ImageNet,
+but at 0.033 the trade costs nothing on average. The warm start, which ends at a similar
+0.030, loses about three times as much image-to-text recall (1.16 points). How the
+temperatures reach their final level therefore matters, not only the level: starting
+hot costs image-to-text recall that a gradual rise keeps.
 
 \subsection{Results of TDWA}
 \label{sec:tdwa}
@@ -897,7 +916,7 @@ course allows.
 \subsection{Limitations}
 
 Most configurations were run with a single seed; the best single model has two (19.68
-and 19.58). Both the checkpoint (best of six) and the configuration (best of 40) were
+and 19.58). Both the checkpoint (best of six) and the configuration (best of 41) were
 selected on the validation sets, so the reported numbers are optimistic estimates of
 test performance. The same holds for TDWA, whose ingredients were chosen among our best
 SGD runs; and its gain over the best single model, 0.17 points, is below our seed-noise
@@ -920,8 +939,9 @@ pretrained encoders a lower learning rate than the new projection heads is worth
 1.3 points with AdamW but nothing on top of SGD, so a gain measured with one optimizer
 need not carry over to another. Finally, our temperature warm start ties on the average
 and shows that iSogCLR's temperatures are still rising when training ends: their final
-values are set by the 30 updates each one receives, while the objective's resting point
-lies at temperatures our runs already show to be too hot.
+values are set by the 30 updates each one receives, far from the objective's resting
+point. Tripling their step size moves them to 0.033 and ties our final model at 19.85,
+within noise of the best single model.
 
 Our own method, temperature-diverse weight averaging (TDWA), turns the temperature's
 trade-off between the metrics into a gain. Averaging the weights of runs that differ

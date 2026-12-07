@@ -146,7 +146,7 @@ pres.addSection({ title: S1 });
 
 // ---------- 3. study ----------
 {
-  const s = newSlide("CONTENT_MIST", S1, "What we ran", "40 training runs of 30 epochs each");
+  const s = newSlide("CONTENT_MIST", S1, "What we ran", "41 training runs of 30 epochs each");
   const cols = [
     ["Loss functions", ["CLIP, fixed τ", "CLIP, learned τ", "SigLIP", "DCL", "SogCLR", "iSogCLR"]],
     ["Optimizers", ["AdamW (course setting)", "Adam", "RAdam", "Lion, 5 learning rates", "SGD, 4 learning rates"]],
@@ -340,7 +340,7 @@ pres.addSection({ title: S3 });
 pres.addSection({ title: S4 });
 {
   const s = pres.addSlide({ masterName: "ACCENT", sectionTitle: S4 });
-  s.addText([{ text: "BEST SINGLE RUN · ISOGCLR TRAINED WITH SGD AT 5×10" }, { text: "−2", options: { superscript: true } }],
+  s.addText([{ text: "BEST SINGLE RUN OF OUR MAIN STUDY · ISOGCLR TRAINED WITH SGD AT 5×10" }, { text: "−2", options: { superscript: true } }],
     { placeholder: "eyebrow" });
   txt(s, "19.68", { x: L, y: 1.3, w: 5, h: 1.15, fontSize: 72, bold: true, fontFace: "+mj-lt", color: C.background1 });
   txt(s, "validation average (%)", { x: L, y: 2.5, w: 5, h: 0.4, color: C.accent6 });
@@ -383,8 +383,8 @@ pres.addSection({ title: S4 });
     objectName: "temperature rise chart" });
   const ix = 7.6, iw = W - L - ix;
   const insights = [["Faster, not higher", "With SGD: 0.8–1.3 points ahead through epoch 20, then a tie at epoch 30 (19.63 vs 19.68)."],
-    ["A different trade-off", "Best ImageNet (30.32) and text→image (11.82) of all 40 runs, but 1.2 lower on image→text."],
-    ["τ has not converged", "It rises by the same amount from either start, so 30 steps decide where it ends, not the objective."]];
+    ["A different trade-off", "Best ImageNet of all 41 runs (30.32), but 1.2 lower on image→text."],
+    ["τ has not converged", "Same rise from either start. A 3× step takes τ to 0.033 and ties our final model: 19.85."]];
   insights.forEach(([h, t], i) => {
     const y = TOP + 0.05 + i * 1.42;
     txt(s, h, { x: ix, y, w: iw, h: 0.4, fontSize: 18, bold: true, fontFace: "+mj-lt", color: C.text1 });
