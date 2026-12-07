@@ -1,4 +1,4 @@
-"""Checks the losses against direct implementations of the formulas.
+"""Checks the losses, retrieval recall, LR schedule and Lion against direct implementations of the formulas.
 
 Run: python -m unittest discover tests
 """
