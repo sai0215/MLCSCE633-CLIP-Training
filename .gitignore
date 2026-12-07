@@ -6,3 +6,6 @@ data/
 runs/
 logs/
 *.pt
+Final_model/
+clip_final.zip
+clip_final/
