@@ -1,4 +1,4 @@
-// Builds CLIP_presentation.pptx: the 14-slide project talk with speaker notes.
+// Builds CLIP_presentation.pptx: the 16-slide project talk with speaker notes.
 //
 //   NODE_PATH=<folder with node_modules/pptxgenjs> node build_deck.js
 //   python3 postprocess.py CLIP_presentation.pptx
@@ -117,7 +117,7 @@ pres.addSection({ title: S1 });
     { text: "Texas A&M University", options: { paraSpaceBefore: 6 } },
   ], { x: L, y: 4.95, w: 7.4, h: 1.35, fontSize: 15, color: NIGHT_BODY, valign: "top" });
   card(s, 8.95, 3.25, 3.63, 2.9, NIGHT_CARD, "final score card");
-  txt(s, "19.68", { x: 9.3, y: 3.55, w: 3.0, h: 1.0, fontSize: 60, bold: true, fontFace: "+mj-lt", color: C.accent2 });
+  txt(s, "19.85", { x: 9.3, y: 3.55, w: 3.0, h: 1.0, fontSize: 60, bold: true, fontFace: "+mj-lt", color: C.accent2 });
   txt(s, "validation average of our final model, against 16.55 for the course SogCLR baseline",
     { x: 9.3, y: 4.7, w: 3.0, h: 1.2, fontSize: 14, color: NIGHT_BODY });
   s.addNotes(notes.cover);
@@ -150,8 +150,8 @@ pres.addSection({ title: S1 });
   const cols = [
     ["Loss functions", ["CLIP, fixed τ", "CLIP, learned τ", "SigLIP", "DCL", "SogCLR", "iSogCLR"]],
     ["Optimizers", ["AdamW (course setting)", "Adam", "RAdam", "Lion, 5 learning rates", "SGD, 4 learning rates"]],
-    ["Ablations", ["Fixed and warm-start τ", "Moving average γ", "iSogCLR’s ρ", "Augmentation on or off",
-      "Encoder vs head learning rates", "Second seeds"]],
+    ["Ablations and ideas", ["Fixed and warm-start τ", "γ, ρ and augmentation", "Encoder vs head learning rates",
+      "Second seeds", "TDWA: averaging across τ"]],
   ];
   const cw = (CW - 2 * 0.3) / 3;
   cols.forEach(([head, items], i) => {
@@ -340,7 +340,7 @@ pres.addSection({ title: S3 });
 pres.addSection({ title: S4 });
 {
   const s = pres.addSlide({ masterName: "ACCENT", sectionTitle: S4 });
-  s.addText([{ text: "FINAL MODEL · ISOGCLR TRAINED WITH SGD AT 5×10" }, { text: "−2", options: { superscript: true } }],
+  s.addText([{ text: "BEST SINGLE RUN · ISOGCLR TRAINED WITH SGD AT 5×10" }, { text: "−2", options: { superscript: true } }],
     { placeholder: "eyebrow" });
   txt(s, "19.68", { x: L, y: 1.3, w: 5, h: 1.15, fontSize: 72, bold: true, fontFace: "+mj-lt", color: C.background1 });
   txt(s, "validation average (%)", { x: L, y: 2.5, w: 5, h: 0.4, color: C.accent6 });
@@ -362,8 +362,8 @@ pres.addSection({ title: S4 });
 
 // ---------- 11. temperature warm start ----------
 {
-  const s = newSlide("CONTENT_MIST", S4, "Our idea · temperature warm start",
-    "Warm-starting τ ties on average,\nand shows the temperatures are still rising");
+  const s = newSlide("CONTENT_MIST", S4, "Our idea 1 · temperature warm start",
+    "Warm-starting τ trains faster, ties at the end,\nand shows the temperatures are still rising");
   const lw = 6.3;
   txt(s, "iSogCLR updates each τᵢ only when its sample is in a batch: 30 small steps in all, so τ spends "
     + "most of training below where it ends. We started it there: 0.02 with SGD, 0.025 with AdamW.",
@@ -382,7 +382,7 @@ pres.addSection({ title: S4 });
     showLegend: true, legendPos: "t", legendFontSize: 13, legendColor: HEX.dk2, ...chartText,
     objectName: "temperature rise chart" });
   const ix = 7.6, iw = W - L - ix;
-  const insights = [["Average: a tie", "SGD: 19.63, exactly the mean of our two seeds without it. AdamW: 17.81, against 17.68 and 17.88."],
+  const insights = [["Faster, not higher", "With SGD: 0.8–1.3 points ahead through epoch 20, then a tie at epoch 30 (19.63 vs 19.68)."],
     ["A different trade-off", "Best ImageNet (30.32) and text→image (11.82) of all 40 runs, but 1.2 lower on image→text."],
     ["τ has not converged", "It rises by the same amount from either start, so 30 steps decide where it ends, not the objective."]];
   insights.forEach(([h, t], i) => {
@@ -391,6 +391,70 @@ pres.addSection({ title: S4 });
     txt(s, t, { x: ix, y: y + 0.42, w: iw, h: 0.85 });
   });
   s.addNotes(notes.warmstart);
+}
+
+// ---------- 12. TDWA, our method ----------
+{
+  const s = newSlide("CONTENT", S4, "Our method · temperature-diverse weight averaging (TDWA)",
+    "Averaging runs trained at different temperatures\nbeats each of them");
+  const lw = 5.7;
+  const sub = (t) => ({ text: t, options: { subscript: true } });
+  txt(s, "Our best runs tie on the average but split the three metrics differently, because of their temperature. "
+    + "TDWA averages their weights into one network.", { x: L, y: TOP, w: lw, h: 0.9 });
+  card(s, L, 3.25, lw, 0.7, C.background2, "TDWA formula");
+  txt(s, [{ text: "θ" }, sub("TDWA"), { text: " = ⅓ θ" }, sub("A"), { text: " + ⅓ θ" }, sub("B"), { text: " + ⅓ θ" }, sub("C")],
+    { x: L + 0.35, y: 3.25, w: lw - 0.7, h: 0.7, valign: "middle", fontSize: 20, color: C.text1, fontFace: "+mj-lt" });
+  const ingredients = [["A", "iSogCLR, τᵢ from 0.01", "19.68"], ["B", "iSogCLR, τᵢ warm-started at 0.02", "19.63"],
+    ["C", "SogCLR, fixed τ = 0.02", "19.58"]];
+  ingredients.forEach(([tag, name, score], i) => {
+    const y = 4.1 + i * 0.55;
+    s.addShape(pres.shapes.OVAL, { x: L, y: y + 0.05, w: 0.38, h: 0.38, fill: { color: C.accent3 }, line: { type: "none" }, objectName: `ingredient ${tag} badge` });
+    txt(s, tag, { x: L, y: y + 0.05, w: 0.38, h: 0.38, align: "center", valign: "middle", fontSize: 14, bold: true, color: C.background1 });
+    txt(s, name, { x: L + 0.55, y, w: lw - 1.7, h: 0.48, valign: "middle", color: C.text1 });
+    txt(s, score, { x: L + lw - 1.0, y, w: 1.0, h: 0.48, valign: "middle", align: "right", bold: true, color: C.text1 });
+  });
+  txt(s, "Same seed, data and optimizer; only τ differs.",
+    { x: L, y: 5.8, w: lw, h: 0.35, fontSize: 14, color: MUTED });
+
+  const rx = 7.0, rw = W - L - rx;
+  txt(s, "Validation average (%) of blends of A and B", { x: rx, y: TOP, w: rw, h: 0.4, fontSize: 18, bold: true, fontFace: "+mj-lt", color: C.text1 });
+  s.addChart(pres.charts.LINE, [{ name: "TDWA blend of A and B",
+    labels: ["A", "¾A + ¼B", "½A + ½B", "¼A + ¾B", "B"], values: [19.68, 19.78, 19.86, 19.77, 19.63] }], {
+    x: rx - 0.1, y: TOP + 0.45, w: rw + 0.1, h: 3.1,
+    chartColors: [HEX.accent2], lineSize: 2.5, lineDataSymbol: "circle", lineDataSymbolSize: 9,
+    lineDataSymbolLineColor: "FFFFFF", lineDataSymbolLineSize: 1.5,
+    valAxisMinVal: 19.5, valAxisMaxVal: 20.0, valAxisMajorUnit: 0.1, valAxisLabelFormatCode: "0.0",
+    valAxisLabelFontSize: 12, catAxisLabelFontSize: 12, valAxisLabelColor: MUTED, catAxisLabelColor: MUTED,
+    valGridLine: { color: GRID, size: 0.75 }, catGridLine: { style: "none" },
+    showValue: true, dataLabelPosition: "t", dataLabelFormatCode: "0.00", dataLabelFontSize: 12,
+    dataLabelColor: HEX.dk1, showLegend: false, ...chartText, objectName: "TDWA blend chart" });
+  txt(s, [{ text: "Submitted: A + B + C, ⅓ each = " }, { text: "19.85", options: { bold: true, color: C.text1 } }],
+    { x: rx, y: 5.8, w: rw, h: 0.35, fontSize: 14 });
+  txt(s, "One network, no extra training, one model’s inference cost. +0.17 over our best single run: every blend improves, but within our 0.4 noise.",
+    { x: L, y: 6.35, w: CW, h: 0.4, fontSize: 14, color: C.text1 });
+  s.addNotes(notes.tdwa);
+}
+
+// ---------- 13. final model ----------
+{
+  const s = pres.addSlide({ masterName: "ACCENT", sectionTitle: S4 });
+  s.addText("FINAL MODEL · TDWA OF THREE SGD RUNS", { placeholder: "eyebrow" });
+  txt(s, "19.85", { x: L, y: 1.3, w: 5, h: 1.15, fontSize: 72, bold: true, fontFace: "+mj-lt", color: C.background1 });
+  txt(s, "validation average (%)", { x: L, y: 2.5, w: 5, h: 0.4, color: C.accent6 });
+  const tiles = [["17.74", "COCO image→text R@1"], ["11.77", "COCO text→image R@1"], ["30.04", "ImageNet zero-shot top-1"]];
+  const tw = (CW - 2 * 0.3) / 3;
+  tiles.forEach(([num, label], i) => {
+    const x = L + i * (tw + 0.3);
+    card(s, x, 3.2, tw, 1.45, ACCENT_CARD, `final ${label}`);
+    txt(s, num, { x: x + 0.35, y: 3.38, w: tw - 0.7, h: 0.7, fontSize: 40, bold: true, fontFace: "+mj-lt", color: C.background1 });
+    txt(s, label, { x: x + 0.35, y: 4.12, w: tw - 0.7, h: 0.4, fontSize: 14, color: C.accent6 });
+  });
+  txt(s, [{ text: "+3.30 points (+20%)", options: { bold: true } },
+    { text: " over the course SogCLR baseline of 16.55. Against our best single run: −0.18 image→text, +0.24 text→image, +0.44 ImageNet." }],
+    { x: L, y: 5.0, w: CW, h: 0.8, color: C.background1 });
+  txt(s, "A single checkpoint that loads and evaluates like any other; the instructor approved submitting a weight-averaged model.",
+    { x: L, y: 5.95, w: CW, h: 0.6, fontSize: 14, color: C.accent6 });
+  s.addNotes(notes.finalmodel);
 }
 
 // ---------- 12. robustness ----------
@@ -420,8 +484,8 @@ pres.addSection({ title: S4 });
   const s = newSlide("CONTENT_MIST", S4, "Conclusions", "Four takeaways for small-batch CLIP training");
   const items = [["Global losses win at batch 128", "+2.2 to +3.8 over every mini-batch loss."],
     ["iSogCLR’s gain is mostly τ", "A fixed τ recovers most of it with AdamW, all of it with SGD."],
-    ["Tune optimizers before ranking them", "Tuned SGD beats AdamW by 1.8 points."],
-    ["Slow encoders, fast heads", "+0.8 to +1.3 with AdamW, but no gain on top of SGD."]];
+    ["Tune optimizers first", "Tuned SGD beats AdamW by 1.8; slow-encoder gains with AdamW don’t carry to SGD."],
+    ["Average across τ (TDWA)", "Every blend beats its ingredients; our final model reaches 19.85."]];
   const cw = (CW - 0.3) / 2;
   items.forEach(([h, t], i) => {
     const x = L + (i % 2) * (cw + 0.3), y = TOP + Math.floor(i / 2) * 1.85;
@@ -431,7 +495,7 @@ pres.addSection({ title: S4 });
     txt(s, [{ text: h, options: { fontSize: 18, bold: true, fontFace: "+mj-lt", color: C.text1, breakLine: true } },
       { text: t, options: { paraSpaceBefore: 6 } }], { x: x + 1.2, y: y + 0.32, w: cw - 1.5, h: 1.1 });
   });
-  txt(s, "Limits: mostly one seed per setting, and we selected on validation data.",
+  txt(s, "Limits: mostly one seed per setting, we selected on validation data, and TDWA’s gain is within noise.",
     { x: L, y: 6.1, w: CW, h: 0.45, color: C.text1 });
   s.addNotes(notes.takeaways);
 }
