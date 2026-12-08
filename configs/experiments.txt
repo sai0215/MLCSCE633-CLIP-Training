@@ -107,3 +107,9 @@ round5      r5_gcos_ds4     --loss isogclr --rho 2.0 --optimizer sgd --lr 5e-2 -
 round5x     r5_gcos04_ds5   --loss isogclr --rho 2.0 --optimizer sgd --lr 5e-2 --eta_tau 3e-4 --gamma_min 0.4 --data_seed 5 --eval_every 30
 round5x     r5_vis02_ds6    --loss isogclr --rho 2.0 --optimizer sgd --lr 5e-2 --eta_tau 3e-4 --vision_lr_mult 0.2 --data_seed 6 --eval_every 30
 round5x     r5_cyclip_ds7   --loss isogclr --rho 2.0 --optimizer sgd --lr 5e-2 --eta_tau 3e-4 --cyclip_lambda 0.01 --data_seed 7 --eval_every 30
+
+# Round 5b: AdamW with slower backbones and SGD at lr 3e-2, all with eta_tau 3e-4 (Dec 7)
+round5b     r_bb005         --loss isogclr --rho 2.0 --lr 5e-4 --backbone_lr_mult 0.05 --eta_tau 3e-4
+round5b     r_bb01          --loss isogclr --rho 2.0 --lr 5e-4 --backbone_lr_mult 0.1 --eta_tau 3e-4
+round5b     r_bb02          --loss isogclr --rho 2.0 --lr 5e-4 --backbone_lr_mult 0.2 --eta_tau 3e-4
+round5b     r_sgd3e2        --loss isogclr --rho 2.0 --optimizer sgd --lr 3e-2 --eta_tau 3e-4
