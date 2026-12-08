@@ -4,7 +4,7 @@
 #   DRY_RUN=1 bash slurm/submit.sh all   # only print the commands
 # Extra sbatch options: SBATCH_OPTS="--time=12:00:00" bash slurm/submit.sh core
 set -eo pipefail
-GROUP="${1:?usage: bash slurm/submit.sh <core|optim|ablation|followup|seeds|tuning|round3|round4|all>}"
+GROUP="${1:?usage: bash slurm/submit.sh <core|optim|ablation|followup|seeds|tuning|round3|round4|round5|round5x|all>}"
 LIST="${LIST:-configs/experiments.txt}"
 mkdir -p logs
 

@@ -8,9 +8,9 @@ collect them. For what the code does, see [README.md](README.md).
 
 | | |
 |---|---|
-| Runs in total | 40, one per line in `configs/experiments.txt` |
-| Finished | All 40 (rounds 1 to 4). Results in `results_table.md` and `results_table_full.md` |
-| Still to run | None |
+| Runs in total | 47, one per line in `configs/experiments.txt` |
+| Finished | The 40 of rounds 1 to 4. Results in `results_table.md` and `results_table_full.md` |
+| Still to run | Round 5: 4 runs, plus 3 optional ones. See [Round 5](#round-5-independent-runs-for-averaging) |
 | One run | 30 epochs of about 781 steps (100k pairs, batch 128), validation every 5 epochs |
 | Resources per run | 1 A100 GPU, 24 CPU cores, 180 GB memory |
 | Time limit per job | 4 hours. A run that is cut off continues where it stopped when resubmitted |
@@ -25,6 +25,8 @@ collect them. For what the code does, see [README.md](README.md).
 | 2 | `tuning` | 4: Lion and SGD learning rates | Finished |
 | 3 | `round3` | 4: final-model candidates, Lion at a lower learning rate | Finished |
 | 4 | `round4` | 7: changes on top of the best model `isogclr_sgd_lr5e-2`, its second seed, checks of our warm-start idea, Lion's peak | Finished |
+| 5 | `round5` | 4: the best single run with two other data orders, and two more with FastCLIP's gamma schedule | To run |
+| 5 | `round5x` | 3, optional: gamma floor 0.4, image encoder slowed alone, CyCLIP | To run if GPUs are free |
 
 Submit everything from **one HPRC account**. Each account has its own
 `$SCRATCH/clip_project/runs`, and the results script only reads one of them.
@@ -195,6 +197,100 @@ for r in isogclr isogclr_tauwarm isogclr_sgd_lr5e-2 isogclr_sgd_tauwarm isogclr_
     $SCRATCH/clip_project/runs/$r/log.jsonl
 done
 ```
+
+## Round 5: independent runs for averaging
+
+**Why.** In rounds 1 to 4, `--seed` set both the starting weights of the projection heads
+and the data order, so every seed-42 run saw the same batches with the same
+augmentations. Averaging such runs gains little (our three-run average: +0.17). Model
+soups, DiWA and Model Stock all average runs that share their starting weights but are
+otherwise independent. `--data_seed` gives that: `--seed` stays 42, so the heads start
+from the same weights as every earlier run, and only the batch order, augmentation and
+dropout change. Two of the four runs also use FastCLIP's schedule for SogCLR's gamma
+(1 down to 0.2 over the first 15 epochs).
+
+**Rules.** Every run is still 30 epochs at batch size 128 on the provided CC3M subset
+only, with the same model and the same evaluation. The merges below use nothing but
+checkpoints of our own runs and the weights those runs started from (the pretrained
+encoders the course prescribes and the seed-42 heads). The instructor approved
+submitting an averaged model; say in the report which checkpoints went into it and that
+the ingredients were chosen on the validation sets. We deliberately do **not** recompute
+BatchNorm statistics after averaging: that would be one more pass over the training
+images after the 30 epochs, so ask the instructor before adding it.
+
+### Submit
+
+From a login shell that does **not** have the environment active:
+
+```bash
+cd $SCRATCH/clip_project/code && git pull
+DRY_RUN=1 bash slurm/submit.sh round5
+SBATCH_OPTS="--cpus-per-task=16 --mem=64G --time=03:00:00" bash slurm/submit.sh round5
+# if A100s are busy:
+# SBATCH_OPTS="--cpus-per-task=16 --mem=64G --gres=gpu:a40:1 --time=05:00:00" bash slurm/submit.sh round5
+# only if more GPUs are free:
+# SBATCH_OPTS="..." bash slurm/submit.sh round5x
+```
+
+Within the first two minutes each log (`logs/<run>.<jobid>.out`) must show a line like
+
+```
+seed=42 (initial weights), data_seed=1 (batch order, augmentation), gamma=0.8, cyclip_lambda=0.0, learning rates=[0.05]
+```
+
+with `data_seed` 1 to 4, and `gamma=cosine 1 -> 0.2 over 15 epochs` for the two `gcos`
+runs. Each also prints `saved the initial weights to .../init.pt` (the file is the same
+in all four; the commands below use the one of `r5_plain_ds1`). These runs
+evaluate only after epoch 30 (`--eval_every 30`), which saves about 40 minutes each.
+
+### Merge and evaluate
+
+Building a merge needs no GPU. Run these on the login node in a shell **with** the
+environment (`source slurm/env.sh && activate_env`):
+
+```bash
+R=$SCRATCH/clip_project/runs
+M=$SCRATCH/clip_project/merges && mkdir -p $M
+
+# uniform soup of the four new runs
+python scripts/soup.py $M/soup_r5.pt $R/r5_plain_ds1/best.pt $R/r5_plain_ds2/best.pt $R/r5_gcos_ds3/best.pt $R/r5_gcos_ds4/best.pt
+
+# Model Stock: the average, pulled back towards the starting weights where runs disagree
+python scripts/model_stock.py $M/stock_plain.pt --init $R/r5_plain_ds1/init.pt $R/r5_plain_ds1/best.pt $R/r5_plain_ds2/best.pt
+python scripts/model_stock.py $M/stock_r5.pt --init $R/r5_plain_ds1/init.pt $R/r5_plain_ds1/best.pt $R/r5_plain_ds2/best.pt $R/r5_gcos_ds3/best.pt $R/r5_gcos_ds4/best.pt
+```
+
+`model_stock.py` prints `cos`, how similar the runs' changes from the starting weights
+are. Near 1 means the runs are nearly the same and averaging gains little; clearly
+lower means they are independent, which is what a soup needs. To see how similar the
+old same-data-order runs are, run it on two of them and compare the `cos` column:
+
+```bash
+python scripts/model_stock.py $M/stock_old.pt --init $R/r5_plain_ds1/init.pt $R/isogclr_sgd_lr5e-2/best.pt $R/isogclr_sgd_tauwarm/best.pt
+```
+
+Evaluating needs a GPU. Submit from a shell **without** the environment. Several
+checkpoints in one job share the unpacked data:
+
+```bash
+OPTS="--cpus-per-task=16 --mem=64G --time=01:30:00"   # add --gres=gpu:a40:1 if A100s are busy
+sbatch $OPTS --job-name=eval_r5 slurm/gpu_job.slurm eval.py --checkpoint $M/soup_r5.pt $M/stock_plain.pt $M/stock_r5.pt --workers 16
+
+# greedy soup over the new runs and the four best old ones: one evaluation per checkpoint
+sbatch $OPTS --time=03:00:00 --job-name=greedy_r5 slurm/gpu_job.slurm scripts/greedy_soup.py $M/greedy_r5.pt \
+    $R/r5_plain_ds1/best.pt $R/r5_plain_ds2/best.pt $R/r5_gcos_ds3/best.pt $R/r5_gcos_ds4/best.pt \
+    $R/isogclr_sgd_etatau3e-4/best.pt $R/isogclr_sgd_lr5e-2/best.pt $R/isogclr_sgd_tauwarm/best.pt $R/sogclr_sgd_tau0.02/best.pt \
+    --workers 16
+```
+
+The greedy soup tries the checkpoints from best to worst and keeps one only if the
+average does not get worse, so it never ends below the best single checkpoint on the
+validation sets. Its log prints one JSON line per checkpoint tried, and `greedy_r5.pt`
+always holds the best soup found so far. Only pass checkpoints of runs with `--seed 42`:
+the two `_seed1` runs start from different heads and cannot be averaged with the rest.
+
+Submit whichever file has the highest validation average, if it beats `best_soup.pt`
+(19.85). Fingerprint it (`sha256sum`) and back it up before the deadline.
 
 ## Where things are
 

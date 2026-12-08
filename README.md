@@ -13,7 +13,7 @@ zero-shot top-1.
 | `clipx/` | model, losses, optimizers, data, metrics |
 | `slurm/` | HPRC setup and job scripts; paths and modules are in `slurm/env.sh` |
 | `configs/experiments.txt` | the list of runs |
-| `scripts/` | data download, weight prefetch, result tables |
+| `scripts/` | data download, weight prefetch, result tables, weight averaging (`soup.py`, `greedy_soup.py`, `model_stock.py`) |
 | `tests/` | checks of the losses against the formulas |
 
 ## Running on HPRC
@@ -72,6 +72,8 @@ bash slurm/submit.sh seeds                               # second seed: baseline
 bash slurm/submit.sh tuning                              # Lion and SGD learning rates
 bash slurm/submit.sh round3                              # final-model candidates, Lion lr 1e-5
 bash slurm/submit.sh round4                              # SGD + DLR, temperature warm start, seeds
+bash slurm/submit.sh round5                              # runs for averaging: other data orders, gamma schedule
+bash slurm/submit.sh round5x                             # optional: gamma floor, image encoder lr, CyCLIP
 ```
 
 `train.slurm` asks for 4 hours. If a run hits the time limit, submit the same
@@ -116,6 +118,10 @@ rsync -av --include '*/' --include 'log.jsonl' --include 'config.json' --exclude
 7. **round4**: changes on top of the best model (discriminative learning rates with
    SGD, a temperature warm start for iSogCLR, both), its second seed, and checks of
    the warm start and the temperature finding.
+8. **round5**: runs that share the starting weights (`--seed 42`) but see the data in a
+   different order (`--data_seed`), to be averaged; two of them use FastCLIP's gamma
+   schedule. How to merge and evaluate them is in
+   [README_HPRC.md](README_HPRC.md#round-5-independent-runs-for-averaging).
 
 ## Differences from the course codebase
 

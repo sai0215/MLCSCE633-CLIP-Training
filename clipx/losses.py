@@ -182,6 +182,30 @@ class ISogCLRLoss(SogCLRLoss):
         return {name: value.item() for name, value in self._last.items()}
 
 
+def cosine_gamma(epoch, decay_epochs, gamma_min):
+    """FastCLIP's schedule for the moving-average weight gamma (Wei et al., 2024).
+
+    gamma starts at 1, so u follows the current batch while the encoders change fast,
+    and follows a cosine down to gamma_min over decay_epochs, where it stays. epoch is
+    0-based, as in gamma_t = 0.5 (1 + cos(pi * epoch / E)) (1 - gamma_min) + gamma_min.
+    """
+    progress = min(epoch, decay_epochs) / max(1, decay_epochs)
+    return gamma_min + 0.5 * (1.0 - gamma_min) * (1.0 + math.cos(math.pi * progress))
+
+
+def cyclic_consistency(img, txt):
+    """CyCLIP regulariser (Goel et al., 2022): cross-modal plus in-modal cyclic consistency.
+
+    Each term is (1/m) * the sum over all pairs (j, k) of a squared difference of
+    similarities, as in the paper. It only uses the m pairs of the current batch.
+    """
+    m = img.size(0)
+    sim = img @ txt.t()
+    cross_modal = (sim - sim.t()).square().sum() / m
+    in_modal = (img @ img.t() - txt @ txt.t()).square().sum() / m
+    return cross_modal + in_modal
+
+
 LOSSES = ("clip", "dcl", "siglip", "sogclr", "isogclr")
 
 

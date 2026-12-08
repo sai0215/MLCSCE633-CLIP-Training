@@ -44,13 +44,25 @@ class Lion(torch.optim.Optimizer):
         return loss
 
 
-def param_groups(model, loss_fn, lr, weight_decay, backbone_lr_mult=1.0):
-    """No weight decay on biases/norms/loss parameters; optional slower pretrained backbones."""
+def param_groups(model, loss_fn, lr, weight_decay, backbone_lr_mult=1.0, vision_lr_mult=None,
+                 text_lr_mult=None):
+    """No weight decay on biases/norms/loss parameters; optional slower pretrained backbones.
+
+    backbone_lr_mult applies to both pretrained encoders. vision_lr_mult and
+    text_lr_mult, when given, replace it for the image or the text encoder alone.
+    """
+    vision_mult = backbone_lr_mult if vision_lr_mult is None else vision_lr_mult
+    text_mult = backbone_lr_mult if text_lr_mult is None else text_lr_mult
     groups = {}
     for name, p in model.named_parameters():
         if not p.requires_grad:
             continue
-        mult = backbone_lr_mult if name.startswith(("visual_encoder.", "text_encoder.")) else 1.0
+        if name.startswith("visual_encoder."):
+            mult = vision_mult
+        elif name.startswith("text_encoder."):
+            mult = text_mult
+        else:
+            mult = 1.0
         wd = 0.0 if p.ndim <= 1 else weight_decay
         groups.setdefault((mult, wd), []).append(p)
     loss_params = [p for p in loss_fn.parameters() if p.requires_grad]

@@ -79,3 +79,31 @@ round4      isogclr_sgd_lr5e-2_seed1    --loss isogclr --rho 2.0 --optimizer sgd
 round4      isogclr_tauwarm             --loss isogclr --rho 2.0 --tau 0.025
 round4      sogclr_sgd_tau0.02          --loss sogclr --optimizer sgd --lr 5e-2 --tau 0.02
 round4      sogclr_lion_lr5e-6          --loss sogclr --optimizer lion --lr 5e-6
+
+# Round 5: ingredients for weight averaging, and FastCLIP's gamma schedule.
+#   All 37 seed-42 runs above saw the same batches and augmentations, because --seed set
+#   both the initial weights and the data order. Averaging such runs gains little (TDWA:
+#   +0.17). Model soups, DiWA and Model Stock average runs that share the initial weights
+#   but are otherwise independent. --data_seed gives exactly that: --seed stays 42, so the
+#   projection heads start from the same weights as every run above, and only the batch
+#   order, augmentation and dropout change.
+#   Base: isogclr_sgd_etatau3e-4 (19.85, our best single run).
+#   r5_plain_ds1, _ds2   the base again with two other data orders
+#   r5_gcos_ds3, _ds4    + gamma on FastCLIP's cosine schedule, 1 -> 0.2 over 15 epochs
+#   --eval_every 30 evaluates only after the last epoch (every top SGD run peaked there)
+#   and saves about 40 minutes per run. --save_init writes the starting weights as init.pt
+#   for scripts/model_stock.py; the file is the same in all four runs, so any one will do.
+round5      r5_plain_ds1    --loss isogclr --rho 2.0 --optimizer sgd --lr 5e-2 --eta_tau 3e-4 --data_seed 1 --eval_every 30 --save_init
+round5      r5_plain_ds2    --loss isogclr --rho 2.0 --optimizer sgd --lr 5e-2 --eta_tau 3e-4 --data_seed 2 --eval_every 30 --save_init
+round5      r5_gcos_ds3     --loss isogclr --rho 2.0 --optimizer sgd --lr 5e-2 --eta_tau 3e-4 --gamma_min 0.2 --data_seed 3 --eval_every 30 --save_init
+round5      r5_gcos_ds4     --loss isogclr --rho 2.0 --optimizer sgd --lr 5e-2 --eta_tau 3e-4 --gamma_min 0.2 --data_seed 4 --eval_every 30 --save_init
+
+# round5x: only if GPUs are free. Each has its own data order, so it is a soup ingredient
+# even if its change does not help on its own.
+#   r5_gcos04_ds5    a gentler gamma floor (0.4)
+#   r5_vis02_ds6     LiT-style: only the image encoder slowed to 0.2x; text encoder and heads
+#                    at the full lr (our DLR runs slowed both encoders and sped up the heads)
+#   r5_cyclip_ds7    CyCLIP's cyclic-consistency terms at the paper-equivalent weight
+round5x     r5_gcos04_ds5   --loss isogclr --rho 2.0 --optimizer sgd --lr 5e-2 --eta_tau 3e-4 --gamma_min 0.4 --data_seed 5 --eval_every 30
+round5x     r5_vis02_ds6    --loss isogclr --rho 2.0 --optimizer sgd --lr 5e-2 --eta_tau 3e-4 --vision_lr_mult 0.2 --data_seed 6 --eval_every 30
+round5x     r5_cyclip_ds7   --loss isogclr --rho 2.0 --optimizer sgd --lr 5e-2 --eta_tau 3e-4 --cyclip_lambda 0.01 --data_seed 7 --eval_every 30
