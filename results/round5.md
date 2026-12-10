@@ -51,7 +51,7 @@ Previous best single run: isogclr_sgd_etatau3e-4 19.85. Previous submitted soup 
 - FastCLIP's cosine gamma schedule helps: the three gcos runs (19.87-20.19) beat the plain runs with new data orders (19.67-19.68), mostly on retrieval.
 - AdamW with a very slow backbone gives the best ImageNet (31.42 at backbone x0.05; it rises as the backbone slows), at a cost in retrieval.
 - AdamW and SGD runs cannot be averaged: adding r_bb005 to the SGD soup drops it to 18.30.
-- Model Stock: cosine between runs' changes from init is 1.000 / 0.999 for the encoders and 0.82-0.84 for the projection heads, so t is about 1 and Model Stock equals the plain average. The runs differ mainly in the heads.
+- Model Stock: cosine between runs' changes from init is 1.000 / 0.999 for the encoders and 0.82-0.84 for the projection heads, so t is about 1 and Model Stock equals the plain average. The encoder cosines come from coupled weight decay: with wd 1e-4 and momentum 0.9 the SGD recipe shrinks the weights to about 0.56x their starting norm, so every run's change is about -0.44 w0. In a ResNet with BatchNorm after every conv this rescaling does not change the output (its effect is a higher effective learning rate), and the cosine says nothing about how independent the runs are.
 - Mixing temperature levels (A at tau 0.020, E at 0.033) raises ImageNet in the soup while keeping retrieval.
 - Ingredients were chosen on the validation sets, so 20.47 is an optimistic estimate of the test score.
 

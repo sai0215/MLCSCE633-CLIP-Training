@@ -113,3 +113,52 @@ round5b     r_bb005         --loss isogclr --rho 2.0 --lr 5e-4 --backbone_lr_mul
 round5b     r_bb01          --loss isogclr --rho 2.0 --lr 5e-4 --backbone_lr_mult 0.1 --eta_tau 3e-4
 round5b     r_bb02          --loss isogclr --rho 2.0 --lr 5e-4 --backbone_lr_mult 0.2 --eta_tau 3e-4
 round5b     r_sgd3e2        --loss isogclr --rho 2.0 --optimizer sgd --lr 3e-2 --eta_tau 3e-4
+
+# Round 6 (Dec 7, night): more soup ingredients. All seed 42, gamma floor 0.4 (as r5_gcos04_ds5).
+#   r6_gcos04_ds21/22   replicas of the best single run r5_gcos04_ds5 with new data orders
+#   r6_bb005_g04 / r6_bb002_g04   AdamW, backbone x0.05 / x0.02, for an AdamW-only soup
+#   r6_et5_g04          eta_tau 5e-4: higher temperatures, for ImageNet
+#   r6_wd0_g04 (round6x) weight decay 0, as an extra
+round6      r6_gcos04_ds21      --loss isogclr --rho 2.0 --optimizer sgd --lr 5e-2 --gamma_min 0.4 --eval_every 30 --eta_tau 3e-4 --data_seed 21
+round6      r6_gcos04_ds22      --loss isogclr --rho 2.0 --optimizer sgd --lr 5e-2 --gamma_min 0.4 --eval_every 30 --eta_tau 3e-4 --data_seed 22
+round6      r6_bb005_g04_ds11   --loss isogclr --rho 2.0 --lr 5e-4 --eta_tau 3e-4 --gamma_min 0.4 --eval_every 30 --backbone_lr_mult 0.05 --data_seed 11
+round6      r6_bb005_g04_ds12   --loss isogclr --rho 2.0 --lr 5e-4 --eta_tau 3e-4 --gamma_min 0.4 --eval_every 30 --backbone_lr_mult 0.05 --data_seed 12
+round6      r6_bb002_g04_ds13   --loss isogclr --rho 2.0 --lr 5e-4 --eta_tau 3e-4 --gamma_min 0.4 --eval_every 30 --backbone_lr_mult 0.02 --data_seed 13
+round6      r6_bb002_g04_ds14   --loss isogclr --rho 2.0 --lr 5e-4 --eta_tau 3e-4 --gamma_min 0.4 --eval_every 30 --backbone_lr_mult 0.02 --data_seed 14
+round6      r6_et5_g04_ds23     --loss isogclr --rho 2.0 --optimizer sgd --lr 5e-2 --gamma_min 0.4 --eval_every 30 --eta_tau 5e-4 --data_seed 23
+round6      r6_et5_g04_ds24     --loss isogclr --rho 2.0 --optimizer sgd --lr 5e-2 --gamma_min 0.4 --eval_every 30 --eta_tau 5e-4 --data_seed 24
+round6x     r6_wd0_g04_ds25     --loss isogclr --rho 2.0 --optimizer sgd --lr 5e-2 --gamma_min 0.4 --eval_every 30 --eta_tau 3e-4 --weight_decay 0 --data_seed 25
+
+# Round 7 (Dec 8 morning): more independent SGD soup ingredients (seed 42, new data orders).
+round7      r7_gcos04_ds31      --loss isogclr --rho 2.0 --optimizer sgd --lr 5e-2 --eval_every 30 --gamma_min 0.4 --eta_tau 3e-4 --data_seed 31
+round7      r7_gcos04_ds32      --loss isogclr --rho 2.0 --optimizer sgd --lr 5e-2 --eval_every 30 --gamma_min 0.4 --eta_tau 3e-4 --data_seed 32
+round7      r7_gcos04_ds33      --loss isogclr --rho 2.0 --optimizer sgd --lr 5e-2 --eval_every 30 --gamma_min 0.4 --eta_tau 3e-4 --data_seed 33
+round7      r7_gcos04_ds34      --loss isogclr --rho 2.0 --optimizer sgd --lr 5e-2 --eval_every 30 --gamma_min 0.4 --eta_tau 3e-4 --data_seed 34
+round7      r7_et5_g04_ds35     --loss isogclr --rho 2.0 --optimizer sgd --lr 5e-2 --eval_every 30 --gamma_min 0.4 --eta_tau 5e-4 --data_seed 35
+round7      r7_et5_g04_ds36     --loss isogclr --rho 2.0 --optimizer sgd --lr 5e-2 --eval_every 30 --gamma_min 0.4 --eta_tau 5e-4 --data_seed 36
+round7      r7_g05_ds37         --loss isogclr --rho 2.0 --optimizer sgd --lr 5e-2 --eval_every 30 --gamma_min 0.5 --eta_tau 3e-4 --data_seed 37
+round7      r7_et4_g04_ds38     --loss isogclr --rho 2.0 --optimizer sgd --lr 5e-2 --eval_every 30 --gamma_min 0.4 --eta_tau 4e-4 --data_seed 38
+
+# Round 8 (Dec 8): EMA of the weights (ema.pt) on the best SGD recipes; each run gives two soup ingredients.
+round8      r8_ema_gcos04_ds41  --loss isogclr --rho 2.0 --optimizer sgd --lr 5e-2 --gamma_min 0.4 --eval_every 30 --eta_tau 3e-4 --ema 0.9998 --ema_start_epoch 15 --data_seed 41
+round8      r8_ema_gcos04_ds42  --loss isogclr --rho 2.0 --optimizer sgd --lr 5e-2 --gamma_min 0.4 --eval_every 30 --eta_tau 3e-4 --ema 0.9998 --ema_start_epoch 15 --data_seed 42
+round8      r8_ema_et4_ds43     --loss isogclr --rho 2.0 --optimizer sgd --lr 5e-2 --gamma_min 0.4 --eval_every 30 --eta_tau 4e-4 --ema 0.9998 --ema_start_epoch 15 --data_seed 43
+round8      r8_ema_et4_ds44     --loss isogclr --rho 2.0 --optimizer sgd --lr 5e-2 --gamma_min 0.4 --eval_every 30 --eta_tau 4e-4 --ema 0.9998 --ema_start_epoch 15 --data_seed 44
+round8      r8_ema_et5_ds45     --loss isogclr --rho 2.0 --optimizer sgd --lr 5e-2 --gamma_min 0.4 --eval_every 30 --eta_tau 5e-4 --ema 0.9998 --ema_start_epoch 15 --data_seed 45
+round8      r8_ema9999_ds46     --loss isogclr --rho 2.0 --optimizer sgd --lr 5e-2 --gamma_min 0.4 --eval_every 30 --eta_tau 3e-4 --ema 0.9999 --ema_start_epoch 10 --data_seed 46
+
+# Round 9 (Dec 8 afternoon): ingredients that differ from the current soup (seed 42, new data orders).
+round9      r9_cyc_et5_ds51     --loss isogclr --rho 2.0 --optimizer sgd --eval_every 30 --lr 5e-2 --gamma_min 0.4 --eta_tau 5e-4 --cyclip_lambda 0.01 --data_seed 51
+round9      r9_cyc_et4_ds52     --loss isogclr --rho 2.0 --optimizer sgd --eval_every 30 --lr 5e-2 --gamma_min 0.4 --eta_tau 4e-4 --cyclip_lambda 0.01 --data_seed 52
+round9      r9_basic_ds53       --loss isogclr --rho 2.0 --optimizer sgd --eval_every 30 --lr 5e-2 --gamma_min 0.4 --eta_tau 3e-4 --augment basic --data_seed 53
+round9      r9_lr4e2_ds54       --loss isogclr --rho 2.0 --optimizer sgd --eval_every 30 --lr 4e-2 --gamma_min 0.4 --eta_tau 3e-4 --data_seed 54
+round9      r9_lr6e2_ds55       --loss isogclr --rho 2.0 --optimizer sgd --eval_every 30 --lr 6e-2 --gamma_min 0.4 --eta_tau 3e-4 --data_seed 55
+round9      r9_g03_ds56         --loss isogclr --rho 2.0 --optimizer sgd --eval_every 30 --lr 5e-2 --gamma_min 0.3 --eta_tau 3e-4 --data_seed 56
+round10      r10_fbn_ds61         --loss isogclr --rho 2.0 --optimizer sgd --eval_every 30 --lr 5e-2 --gamma_min 0.4 --eta_tau 4e-4 --freeze_bn --data_seed 61
+round10      r10_fbn_ds62         --loss isogclr --rho 2.0 --optimizer sgd --eval_every 30 --lr 5e-2 --gamma_min 0.4 --eta_tau 4e-4 --freeze_bn --data_seed 62
+round10      r10_fbn_fs2_ds63         --loss isogclr --rho 2.0 --optimizer sgd --eval_every 30 --lr 5e-2 --gamma_min 0.4 --eta_tau 4e-4 --freeze_bn --freeze_stages 2 --data_seed 63
+round10      r10_fbn_fs2_ds64         --loss isogclr --rho 2.0 --optimizer sgd --eval_every 30 --lr 5e-2 --gamma_min 0.4 --eta_tau 4e-4 --freeze_bn --freeze_stages 2 --data_seed 64
+round10      r10_cyc_et4_ds65         --loss isogclr --rho 2.0 --optimizer sgd --eval_every 30 --lr 5e-2 --gamma_min 0.4 --eta_tau 4e-4 --cyclip_lambda 0.01 --data_seed 65
+round10      r10_cyc_et4_ds66         --loss isogclr --rho 2.0 --optimizer sgd --eval_every 30 --lr 5e-2 --gamma_min 0.4 --eta_tau 4e-4 --cyclip_lambda 0.01 --data_seed 66
+round10      r10_cyc_et4_ds67         --loss isogclr --rho 2.0 --optimizer sgd --eval_every 30 --lr 5e-2 --gamma_min 0.4 --eta_tau 4e-4 --cyclip_lambda 0.01 --data_seed 67
+round10      r10_cyc_et4_ds68         --loss isogclr --rho 2.0 --optimizer sgd --eval_every 30 --lr 5e-2 --gamma_min 0.4 --eta_tau 4e-4 --cyclip_lambda 0.01 --data_seed 68
