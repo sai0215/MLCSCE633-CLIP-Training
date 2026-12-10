@@ -12,6 +12,15 @@ const pptxgen = require("pptxgenjs");
 const notes = require("./notes.json");
 
 const OUT = path.join(__dirname, "CLIP_presentation.pptx");
+
+// Final submitted model: greedy soup of independent SGD runs (validation, %).
+const FINAL = { avg: "20.85", i2t: "19.18", t2i: "12.79", inet: "30.58", n: 11,
+  gain: "+4.30 points (+26%)", file: "best_module_soup_v6.pt",
+  // Bars of the soup-progress chart (slide 14); the last one is the final model.
+  progress: [["Best single run (A)", 19.68], ["TDWA, same batches", 19.85], ["Greedy soup 1", 20.47],
+    ["+ more data orders", 20.67], ["+ faster τ step run", 20.71], ["Greedy soup (8 runs)", 20.78], ["Final: per-side soup", 20.85]] };
+for (const k of Object.keys(notes))
+  notes[k] = notes[k].replace(/\{(\w+)\}/g, (m, key) => (key in FINAL ? String(FINAL[key]) : m));
 const APPLY_THEME = process.env.APPLY_THEME; // path to the pptx skill's scripts/apply_theme.js
 
 const THEME = {
@@ -117,7 +126,7 @@ pres.addSection({ title: S1 });
     { text: "Texas A&M University", options: { paraSpaceBefore: 6 } },
   ], { x: L, y: 4.95, w: 7.4, h: 1.35, fontSize: 15, color: NIGHT_BODY, valign: "top" });
   card(s, 8.95, 3.25, 3.63, 2.9, NIGHT_CARD, "final score card");
-  txt(s, "19.85", { x: 9.3, y: 3.55, w: 3.0, h: 1.0, fontSize: 60, bold: true, fontFace: "+mj-lt", color: C.accent2 });
+  txt(s, FINAL.avg, { x: 9.3, y: 3.55, w: 3.0, h: 1.0, fontSize: 60, bold: true, fontFace: "+mj-lt", color: C.accent2 });
   txt(s, "validation average of our final model, against 16.55 for the course SogCLR baseline",
     { x: 9.3, y: 4.7, w: 3.0, h: 1.2, fontSize: 14, color: NIGHT_BODY });
   s.addNotes(notes.cover);
@@ -146,12 +155,13 @@ pres.addSection({ title: S1 });
 
 // ---------- 3. study ----------
 {
-  const s = newSlide("CONTENT_MIST", S1, "What we ran", "41 training runs of 30 epochs each");
+  const s = newSlide("CONTENT_MIST", S1, "What we ran", "81 training runs of 30 epochs each");
   const cols = [
     ["Loss functions", ["CLIP, fixed τ", "CLIP, learned τ", "SigLIP", "DCL", "SogCLR", "iSogCLR"]],
-    ["Optimizers", ["AdamW (course setting)", "Adam", "RAdam", "Lion, 5 learning rates", "SGD, 4 learning rates"]],
-    ["Ablations and ideas", ["Fixed and warm-start τ", "γ, ρ and augmentation", "Encoder vs head learning rates",
-      "Second seeds", "TDWA: averaging across τ"]],
+    ["Optimizers", ["AdamW (course setting)", "Adam", "RAdam", "Lion, 5 learning rates", "SGD, 7 learning rates",
+      "AdamW, slower backbones"]],
+    ["Ablations and ideas", ["Fixed and warm-start τ", "γ schedule, ρ, augmentation", "Encoder vs head learning rates",
+      "New data orders, EMA, CyCLIP", "Weight averaging: TDWA, greedy soup"]],
   ];
   const cw = (CW - 2 * 0.3) / 3;
   cols.forEach(([head, items], i) => {
@@ -161,7 +171,7 @@ pres.addSection({ title: S1 });
     txt(s, items.map((t, j) => ({ text: t, options: { bullet: true, breakLine: j < items.length - 1 } })),
       { x: x + 0.35, y: TOP + 0.9, w: cw - 0.7, h: 2.35, fontSize: 16, paraSpaceAfter: 4 });
   });
-  txt(s, [{ text: "Written from scratch in PyTorch; one GPU per run, mostly A100s, on TAMU’s FASTER cluster. Our SogCLR reproduces the course baseline: " },
+  txt(s, [{ text: "Written from scratch in PyTorch; one A100 per run on TAMU’s FASTER and Grace clusters. Our SogCLR reproduces the course baseline: " },
     { text: "17.03", options: { bold: true } }, { text: " against 16.55." }],
     { x: L, y: 6.0, w: CW, h: 0.6, color: C.text1 });
   s.addNotes(notes.study);
@@ -254,8 +264,8 @@ pres.addSection({ title: S3 });
   s.addNotes(notes.temperature);
 }
 
-// ---------- 7. weight decay ----------
-{
+// ---------- 7. weight decay (cut from the 14-slide talk) ----------
+if (false) {
   const s = newSlide("CONTENT_MIST", S3, "Finding 2", "Weight decay must be decoupled");
   txt(s, "Same learning rate, 2×10⁻⁴, and the same weight decay. The only difference is where the decay is applied.",
     { x: L, y: TOP, w: CW, h: 0.5 });
@@ -278,7 +288,7 @@ pres.addSection({ title: S3 });
 
 // ---------- 8. learning rate ----------
 {
-  const s = newSlide("CONTENT", S3, "Finding 3", "The learning rate decides the optimizer ranking");
+  const s = newSlide("CONTENT", S3, "Finding 2", "The learning rate decides the optimizer ranking");
   const cw = (CW - 0.5) / 2;
   const panels = [
     ["SGD: climbs past AdamW, then levels off", "SGD", ["1", "2", "5", "10"], [15.05, 17.11, 18.82, 18.47], 14, 19.5, 1, "Learning rate (×10⁻²)"],
@@ -291,7 +301,7 @@ pres.addSection({ title: S3 });
       { name, labels, values },
       { name: "AdamW at the course setting: 17.03", labels, values: labels.map(() => 17.03) },
     ], {
-      x: x - 0.1, y: TOP + 0.45, w: cw + 0.1, h: 3.6,
+      x: x - 0.1, y: TOP + 0.45, w: cw + 0.1, h: 3.3,
       chartColors: [HEX.accent1, "9C9C9C"], lineSize: 2.5, lineDataSymbol: "circle", lineDataSymbolSize: 9,
       lineDataSymbolLineColor: "FFFFFF", lineDataSymbolLineSize: 1.5,
       valAxisMinVal: min, valAxisMaxVal: max, valAxisMajorUnit: unit,
@@ -303,12 +313,14 @@ pres.addSection({ title: S3 });
       dataLabelColor: HEX.dk1, showLegend: true, legendPos: "b", legendFontSize: 12, legendColor: HEX.dk2,
       ...chartText, objectName: `${name} learning-rate chart` });
   });
-  txt(s, "Validation average (%) of SogCLR against learning rate.", { x: L, y: 6.35, w: CW, h: 0.35, fontSize: 12, color: MUTED });
+  txt(s, [{ text: "Validation average (%) of SogCLR against learning rate. " },
+    { text: "Also: plain Adam, with weight decay added to the gradient, collapsed to 0.38; AdamW applies it separately and scores 17.03.", options: { color: HEX.dk1 } }],
+    { x: L, y: 6.3, w: CW, h: 0.45, fontSize: 12, color: MUTED });
   s.addNotes(notes["learning-rate"]);
 }
 
-// ---------- 9. discriminative learning rates ----------
-{
+// ---------- 9. discriminative learning rates (cut) ----------
+if (false) {
   const s = newSlide("CONTENT_MIST", S3, "Our change", "Slower encoders, faster heads");
   txt(s, "The encoders start pretrained and need gentle updates; the projection heads start random and need fast ones. "
     + "One shared learning rate can’t serve both.", { x: L, y: 1.85, w: 10.8, h: 0.8 });
@@ -336,11 +348,10 @@ pres.addSection({ title: S3 });
   s.addNotes(notes.dlr);
 }
 
-// ---------- 10. final model ----------
-pres.addSection({ title: S4 });
-{
+// ---------- 10. best single run (cut) ----------
+if (false) {
   const s = pres.addSlide({ masterName: "ACCENT", sectionTitle: S4 });
-  s.addText([{ text: "BEST SINGLE RUN OF OUR MAIN STUDY · ISOGCLR TRAINED WITH SGD AT 5×10" }, { text: "−2", options: { superscript: true } }],
+  s.addText([{ text: "BEST SINGLE RUN · ISOGCLR TRAINED WITH SGD AT 5×10" }, { text: "−2", options: { superscript: true } }],
     { placeholder: "eyebrow" });
   txt(s, "19.68", { x: L, y: 1.3, w: 5, h: 1.15, fontSize: 72, bold: true, fontFace: "+mj-lt", color: C.background1 });
   txt(s, "validation average (%)", { x: L, y: 2.5, w: 5, h: 0.4, color: C.accent6 });
@@ -360,8 +371,8 @@ pres.addSection({ title: S4 });
   s.addNotes(notes.final);
 }
 
-// ---------- 11. temperature warm start ----------
-{
+// ---------- 11. temperature warm start (cut) ----------
+if (false) {
   const s = newSlide("CONTENT_MIST", S4, "Our idea 1 · temperature warm start",
     "Warm-starting τ trains faster, ties at the end,\nand shows the temperatures are still rising");
   const lw = 6.3;
@@ -383,8 +394,8 @@ pres.addSection({ title: S4 });
     objectName: "temperature rise chart" });
   const ix = 7.6, iw = W - L - ix;
   const insights = [["Faster, not higher", "With SGD: 0.8–1.3 points ahead through epoch 20, then a tie at epoch 30 (19.63 vs 19.68)."],
-    ["A different trade-off", "Best ImageNet of all 41 runs (30.32), but 1.2 lower on image→text."],
-    ["τ has not converged", "Same rise from either start. A 3× step takes τ to 0.033 and ties our final model: 19.85."]];
+    ["A different trade-off", "Best ImageNet (30.32) and text→image (11.82) of all 40 runs, but 1.2 lower on image→text."],
+    ["τ has not converged", "It rises by the same amount from either start, so 30 steps decide where it ends, not the objective."]];
   insights.forEach(([h, t], i) => {
     const y = TOP + 0.05 + i * 1.42;
     txt(s, h, { x: ix, y, w: iw, h: 0.4, fontSize: 18, bold: true, fontFace: "+mj-lt", color: C.text1 });
@@ -393,7 +404,8 @@ pres.addSection({ title: S4 });
   s.addNotes(notes.warmstart);
 }
 
-// ---------- 12. TDWA, our method ----------
+// ---------- TDWA, our method ----------
+pres.addSection({ title: S4 });
 {
   const s = newSlide("CONTENT", S4, "Our method · temperature-diverse weight averaging (TDWA)",
     "Averaging runs trained at different temperatures\nbeats each of them");
@@ -404,7 +416,7 @@ pres.addSection({ title: S4 });
   card(s, L, 3.25, lw, 0.7, C.background2, "TDWA formula");
   txt(s, [{ text: "θ" }, sub("TDWA"), { text: " = ⅓ θ" }, sub("A"), { text: " + ⅓ θ" }, sub("B"), { text: " + ⅓ θ" }, sub("C")],
     { x: L + 0.35, y: 3.25, w: lw - 0.7, h: 0.7, valign: "middle", fontSize: 20, color: C.text1, fontFace: "+mj-lt" });
-  const ingredients = [["A", "iSogCLR, τᵢ from 0.01", "19.68"], ["B", "iSogCLR, τᵢ warm-started at 0.02", "19.63"],
+  const ingredients = [["A", "iSogCLR, τᵢ from 0.01", "19.68"], ["B", "iSogCLR, τᵢ started at 0.02 (warm start)", "19.63"],
     ["C", "SogCLR, fixed τ = 0.02", "19.58"]];
   ingredients.forEach(([tag, name, score], i) => {
     const y = 4.1 + i * 0.55;
@@ -428,20 +440,82 @@ pres.addSection({ title: S4 });
     valGridLine: { color: GRID, size: 0.75 }, catGridLine: { style: "none" },
     showValue: true, dataLabelPosition: "t", dataLabelFormatCode: "0.00", dataLabelFontSize: 12,
     dataLabelColor: HEX.dk1, showLegend: false, ...chartText, objectName: "TDWA blend chart" });
-  txt(s, [{ text: "Submitted: A + B + C, ⅓ each = " }, { text: "19.85", options: { bold: true, color: C.text1 } }],
+  txt(s, [{ text: "First soup: A + B + C, ⅓ each = " }, { text: "19.85", options: { bold: true, color: C.text1 } }],
     { x: rx, y: 5.8, w: rw, h: 0.35, fontSize: 14 });
-  txt(s, "One network, no extra training, one model’s inference cost. +0.17 over our best single run: every blend improves, but within our 0.4 noise.",
+  txt(s, "One network, no extra training, one model’s inference cost. +0.17: every blend improves, but A, B and C saw the same batches, which limits the gain.",
     { x: L, y: 6.35, w: CW, h: 0.4, fontSize: 14, color: C.text1 });
   s.addNotes(notes.tdwa);
 }
 
-// ---------- 13. final model ----------
+
+// ---------- 13. gamma schedule and temperature step ----------
+{
+  const s = newSlide("CONTENT_MIST", S4, "Finding 3 · FastCLIP’s γ schedule",
+    "Decaying SogCLR’s γ, a faster τ step and CyCLIP\nlift the best recipe to 20.5");
+  const lw = 6.6;
+  txt(s, "Mean validation average (%) of iSogCLR + SGD runs, by γ", { x: L, y: TOP, w: lw, h: 0.4, fontSize: 18, bold: true, fontFace: "+mj-lt", color: C.text1 });
+  s.addChart(pres.charts.BAR, [{ name: "Mean validation average",
+    labels: ["γ = 0.8 fixed (2)", "cosine 1 → 0.2 (2)", "1 → 0.3 (1)", "1 → 0.4 (9)", "1 → 0.5 (1)"],
+    values: [19.68, 19.91, 19.87, 20.04, 19.99] }], {
+    x: L - 0.1, y: TOP + 0.45, w: lw + 0.1, h: 3.4, barDir: "col", barGapWidthPct: 55,
+    chartColors: [HEX.accent4, HEX.accent1, HEX.accent1, HEX.accent3, HEX.accent1],
+    catAxisLabelFontSize: 12, catAxisLabelColor: HEX.dk1, catAxisLineShow: false,
+    valAxisHidden: true, valAxisMinVal: 19.0, valAxisMaxVal: 20.3, valGridLine: { style: "none" },
+    showValue: true, dataLabelPosition: "outEnd", dataLabelFormatCode: "0.00", dataLabelFontSize: 13,
+    dataLabelFontBold: true, dataLabelColor: HEX.dk1, showLegend: false, ...chartText,
+    objectName: "gamma schedule chart" });
+  txt(s, "All with a τ step of 3×10⁻⁴; (n) = runs, each with its own data order. Range of the 9 runs at 0.4: 19.95–20.21.",
+    { x: L, y: 6.2, w: lw, h: 0.5, fontSize: 12, color: MUTED });
+  const ix = 7.75, iw = W - L - ix;
+  const steps = [["20.04", "γ from 1 to 0.4 over 15 epochs (FastCLIP): +0.36 over a fixed 0.8, mostly retrieval"],
+    ["20.15", "plus a faster τ step, 4×10⁻⁴ instead of 3×10⁻⁴: τ ends near 0.039 (mean of 3 runs)"],
+    ["20.54", "plus CyCLIP’s consistency terms (mean of 5 runs); best single run 20.65: 19.06 / 12.29 / 30.61"]];
+  steps.forEach(([num, label], i) => {
+    const y = TOP + i * 1.4;
+    card(s, ix, y, iw, 1.2, C.background1, `recipe step ${i + 1}`);
+    txt(s, num, { x: ix + 0.3, y: y + 0.15, w: 1.6, h: 0.6, fontSize: 30, bold: true, fontFace: "+mj-lt", color: i === 2 ? C.accent5 : C.accent3 });
+    txt(s, label, { x: ix + 1.85, y: y + 0.15, w: iw - 2.1, h: 0.95, fontSize: 14 });
+  });
+  s.addNotes(notes.gamma);
+}
+
+// ---------- 14. greedy soup, our method 2 ----------
+{
+  const s = newSlide("CONTENT", S4, "Our method 2 · greedy soup of independent runs",
+    "Runs that share their start but not their data\naverage far better");
+  const lw = 5.6;
+  txt(s, "Every earlier run used seed 42 for both the initial heads and the batch order, so they saw the same batches. "
+    + "A separate data seed keeps the starting weights and changes only the order, augmentation and dropout.",
+    { x: L, y: TOP, w: lw, h: 1.45, fontSize: 15 });
+  card(s, L, 3.85, lw, 2.05, C.background2, "greedy soup rule");
+  txt(s, [{ text: "Greedy soup (Wortsman et al., 2022)", options: { bold: true, color: C.text1, breakLine: true } },
+    { text: "Sort runs by validation score. Start from the best; add each next run to the average only if the soup does not get worse.",
+      options: { paraSpaceBefore: 6, breakLine: true } },
+    { text: "Last step, per side: the image encoder and the text encoder choose their runs separately.",
+      options: { paraSpaceBefore: 6, bold: true, color: C.text1 } }], { x: L + 0.35, y: 4.0, w: lw - 0.7, h: 1.8, fontSize: 15 });
+  txt(s, "Uses only our own 30-epoch checkpoints; ingredients are chosen on validation data.",
+    { x: L, y: 6.05, w: lw, h: 0.5, fontSize: 13, color: MUTED });
+  const rx = 6.85, rw = W - L - rx;
+  txt(s, "Validation average (%) of our best model over time", { x: rx, y: TOP, w: rw, h: 0.4, fontSize: 18, bold: true, fontFace: "+mj-lt", color: C.text1 });
+  s.addChart(pres.charts.BAR, [{ name: "Best model",
+    labels: FINAL.progress.map((p) => p[0]), values: FINAL.progress.map((p) => p[1]) }], {
+    x: rx - 0.1, y: TOP + 0.45, w: rw + 0.1, h: 3.9, barDir: "bar", barGapWidthPct: 45,
+    chartColors: FINAL.progress.map((p, i) => (i < 2 ? HEX.accent4 : i === FINAL.progress.length - 1 ? HEX.accent2 : HEX.accent1)),
+    catAxisOrientation: "maxMin", catAxisLabelFontSize: 13, catAxisLabelColor: HEX.dk1, catAxisLineShow: false,
+    valAxisHidden: true, valAxisMinVal: 18.5, valAxisMaxVal: 21.2, valGridLine: { style: "none" },
+    showValue: true, dataLabelPosition: "outEnd", dataLabelFormatCode: "0.00", dataLabelFontSize: 13,
+    dataLabelFontBold: true, dataLabelColor: HEX.dk1, showLegend: false, ...chartText,
+    objectName: "soup progress chart" });
+  s.addNotes(notes.greedy);
+}
+
+// ---------- 15. final model ----------
 {
   const s = pres.addSlide({ masterName: "ACCENT", sectionTitle: S4 });
-  s.addText("FINAL MODEL · TDWA OF THREE SGD RUNS", { placeholder: "eyebrow" });
-  txt(s, "19.85", { x: L, y: 1.3, w: 5, h: 1.15, fontSize: 72, bold: true, fontFace: "+mj-lt", color: C.background1 });
+  s.addText(`FINAL MODEL · PER-SIDE GREEDY SOUP OF ${FINAL.n} SGD RUNS`, { placeholder: "eyebrow" });
+  txt(s, FINAL.avg, { x: L, y: 1.3, w: 5, h: 1.15, fontSize: 72, bold: true, fontFace: "+mj-lt", color: C.background1 });
   txt(s, "validation average (%)", { x: L, y: 2.5, w: 5, h: 0.4, color: C.accent6 });
-  const tiles = [["17.74", "COCO image→text R@1"], ["11.77", "COCO text→image R@1"], ["30.04", "ImageNet zero-shot top-1"]];
+  const tiles = [[FINAL.i2t, "COCO image→text R@1"], [FINAL.t2i, "COCO text→image R@1"], [FINAL.inet, "ImageNet zero-shot top-1"]];
   const tw = (CW - 2 * 0.3) / 3;
   tiles.forEach(([num, label], i) => {
     const x = L + i * (tw + 0.3);
@@ -449,33 +523,34 @@ pres.addSection({ title: S4 });
     txt(s, num, { x: x + 0.35, y: 3.38, w: tw - 0.7, h: 0.7, fontSize: 40, bold: true, fontFace: "+mj-lt", color: C.background1 });
     txt(s, label, { x: x + 0.35, y: 4.12, w: tw - 0.7, h: 0.4, fontSize: 14, color: C.accent6 });
   });
-  txt(s, [{ text: "+3.30 points (+20%)", options: { bold: true } },
-    { text: " over the course SogCLR baseline of 16.55. Against our best single run: −0.18 image→text, +0.24 text→image, +0.44 ImageNet." }],
+  txt(s, [{ text: FINAL.gain, options: { bold: true } },
+    { text: ` over the course SogCLR baseline of 16.55, and ${(parseFloat(FINAL.avg) - 19.85).toFixed(2)} over our first soup (TDWA, 19.85). Every ingredient is an iSogCLR run trained with SGD.` }],
     { x: L, y: 5.0, w: CW, h: 0.8, color: C.background1 });
-  txt(s, "A single checkpoint that loads and evaluates like any other; the instructor approved submitting a weight-averaged model.",
+  txt(s, "One checkpoint that loads and evaluates like any other; the instructor approved submitting a weight-averaged model. Chosen on validation data, so the test score will likely be a little lower.",
     { x: L, y: 5.95, w: CW, h: 0.6, fontSize: 14, color: C.accent6 });
   s.addNotes(notes.finalmodel);
 }
 
 // ---------- 12. robustness ----------
 {
-  const s = newSlide("CONTENT", S4, "Robustness checks", "What didn’t matter, and how noisy one run is");
+  const s = newSlide("CONTENT", S4, "Robustness checks", "What didn’t help, and how noisy one run is");
   const head = (t) => ({ text: t, options: { bold: true, color: HEX.dk1, fill: { color: HEX.lt2 } } });
   const num = (t) => ({ text: t, options: { bold: true, color: HEX.dk1 } });
   const rows = [
     [head("Change"), head("Average"), head("What it tells us")],
-    ["Second seed, four settings", num("0.09 to 0.40"), "Noise is up to about 0.4 points"],
-    ["Basic augmentation, no RandAugment", num("0.00"), "Augmentation isn’t a bottleneck"],
-    ["iSogCLR ρ = 1 or 3.5 (vs 2)", num("−0.02, −0.15"), "Insensitive to ρ"],
-    ["τ annealed 0.03 → 0.01", num("−0.13"), "Worse than a fixed 0.03 (−0.63)"],
-    ["SogCLR γ = 0.6 or 0.9 (vs 0.8)", num("−0.35, +0.39"), "A trend, at the edge of noise"],
-    ["γ = 1, no memory (DCL)", num("−2.43"), "…but the memory is essential"],
+    ["Same recipe, 9 data orders", num("19.95 to 20.21"), "Noise is about ±0.15 per run"],
+    ["Basic augmentation, ρ, τ annealing", num("−0.15 to 0.00"), "Not bottlenecks"],
+    ["γ = 1, no memory (DCL)", num("−2.43"), "The memory is essential"],
+    ["EMA of the weights (6 runs)", num("−0.38 to +0.13"), "Costs ImageNet; usually hurts"],
+    ["Blend ResNet back to pretrained", num("−0.21 to 0.00"), "Lost ImageNet doesn’t come back"],
+    ["Average AdamW with SGD runs", num("−1.89"), "Too far apart to average"],
+    ["Learned soup weights", num("+0.03"), "Equal weights are as good"],
   ];
-  s.addTable(rows, { x: L, y: TOP, w: CW, colW: [4.6, 2.6, CW - 7.2], rowH: 0.5, fontSize: 15, color: HEX.dk2,
+  s.addTable(rows, { x: L, y: TOP, w: CW, colW: [4.6, 2.6, CW - 7.2], rowH: 0.45, fontSize: 14, color: HEX.dk2,
     fontFace: "+mn-lt", valign: "middle", margin: [0, 0.15, 0, 0.15],
     border: { type: "solid", pt: 1, color: "DADFE7" }, objectName: "robustness table" });
-  txt(s, "Each change is against its own base run. We treat gaps under about 0.4 as ties.",
-    { x: L, y: 6.0, w: CW, h: 0.45, color: C.text1 });
+  txt(s, "Each change is against its own base run. We treat gaps under about 0.3 as ties.",
+    { x: L, y: 6.2, w: CW, h: 0.45, color: C.text1 });
   s.addNotes(notes.ablations);
 }
 
@@ -484,8 +559,8 @@ pres.addSection({ title: S4 });
   const s = newSlide("CONTENT_MIST", S4, "Conclusions", "Four takeaways for small-batch CLIP training");
   const items = [["Global losses win at batch 128", "+2.2 to +3.8 over every mini-batch loss."],
     ["iSogCLR’s gain is mostly τ", "A fixed τ recovers most of it with AdamW, all of it with SGD."],
-    ["Tune optimizers first", "Tuned SGD beats AdamW by 1.8; slow-encoder gains with AdamW don’t carry to SGD."],
-    ["Average across τ (TDWA)", "Every blend beats its ingredients; our final model reaches 19.85."]];
+    ["Tune optimizers and schedules", "Tuned SGD beats AdamW by 1.8; γ schedule, τ step and CyCLIP add 0.9 more."],
+    ["Average independent runs", `Same start, different data orders: a greedy soup of ${FINAL.n} runs reaches ${FINAL.avg}.`]];
   const cw = (CW - 0.3) / 2;
   items.forEach(([h, t], i) => {
     const x = L + (i % 2) * (cw + 0.3), y = TOP + Math.floor(i / 2) * 1.85;
@@ -495,28 +570,32 @@ pres.addSection({ title: S4 });
     txt(s, [{ text: h, options: { fontSize: 18, bold: true, fontFace: "+mj-lt", color: C.text1, breakLine: true } },
       { text: t, options: { paraSpaceBefore: 6 } }], { x: x + 1.2, y: y + 0.32, w: cw - 1.5, h: 1.1 });
   });
-  txt(s, "Limits: mostly one seed per setting, we selected on validation data, and TDWA’s gain is within noise.",
+  txt(s, "Limits: soup ingredients and weights were selected on validation data, so test scores will likely be a little lower.",
     { x: L, y: 6.1, w: CW, h: 0.45, color: C.text1 });
   s.addNotes(notes.takeaways);
 }
 
-// ---------- 14. team ----------
+// ---------- 14. recap: from baseline to final model ----------
 {
-  const s = newSlide("DARK", S4, "Team", "Who did what");
-  const MEMBERS = [
-    ["Harshal Muthiyan", "Training system, SogCLR baseline and loss comparison · TDWA averaging code"],
-    ["Manikanta Naga Pavan Sai Preetam Jonnakuti", "Experimental study on HPRC and its findings · every TDWA blend run"],
-    ["Surya Venkata Naga Sai Vignesh Guturu", "Temperature warm start, best single model · TDWA formulation and final model"]];
-  MEMBERS.forEach(([name, role], i) => {
-    const y = 2.95 + i * 0.98;
-    card(s, L, y, CW, 0.84, NIGHT_CARD, `member ${i + 1}`);
-    txt(s, [{ text: name, options: { bold: true, fontSize: 16, color: HEX.lt1, breakLine: true } },
-      { text: role, options: { fontSize: 14, color: NIGHT_BODY } }],
-      { x: L + 0.35, y, w: CW - 0.7, h: 0.84, valign: "middle" });
-  });
-  txt(s, "Together: we conceived TDWA, planned the experiments and wrote the report. Thank you for watching.",
-    { x: L, y: 6.05, w: CW, h: 0.5, fontSize: 18, color: C.background1 });
-  s.addNotes(notes.team);
+  const s = newSlide("CONTENT_MIST", S4, "Summary", "From the course baseline to our final model");
+  const head = (t) => ({ text: t, options: { bold: true, color: HEX.dk1, fill: { color: HEX.lt2 } } });
+  const fin = (t) => ({ text: t, options: { bold: true, color: HEX.lt1, fill: { color: HEX.accent3 } } });
+  const rows = [
+    [head("Model"), head("COCO I→T R@1"), head("COCO T→I R@1"), head("ImageNet top-1"), head("Average")],
+    ["Course SogCLR baseline", "14.38", "10.73", "24.54", "16.55"],
+    ["Our SogCLR, AdamW", "13.86", "10.85", "26.38", "17.03"],
+    ["iSogCLR with tuned SGD (run A)", "17.92", "11.53", "29.60", "19.68"],
+    ["TDWA: A + B + C", "17.74", "11.77", "30.04", "19.85"],
+    ["Best single run: γ schedule, τ step, CyCLIP", "19.06", "12.29", "30.61", "20.65"],
+    [fin(`Final: greedy soup of ${FINAL.n} runs`), fin(FINAL.i2t), fin(FINAL.t2i), fin(FINAL.inet), fin(FINAL.avg)],
+  ];
+  s.addTable(rows, { x: L, y: TOP, w: CW, colW: [4.9, 1.75, 1.75, 1.75, CW - 10.15], rowH: 0.5, fontSize: 15, color: HEX.dk2,
+    fontFace: "+mn-lt", valign: "middle", align: "left", margin: [0, 0.15, 0, 0.15],
+    border: { type: "solid", pt: 1, color: "DADFE7" }, objectName: "results summary table" });
+  txt(s, [{ text: "Validation scores (%). Soup ingredients were chosen on validation data, so test scores will likely be a little lower.  " },
+    { text: "Thank you!", options: { bold: true, color: C.text1 } }],
+    { x: L, y: 6.0, w: CW, h: 0.5, fontSize: 15 });
+  s.addNotes(notes.recap);
 }
 
 (async () => {
