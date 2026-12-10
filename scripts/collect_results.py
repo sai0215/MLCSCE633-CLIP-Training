@@ -46,6 +46,7 @@ def read_run(run_dir):
         return None
     config = json.loads((run_dir / "config.json").read_text())
     best = max(evaluated, key=lambda r: r["average"])
+    # 30 and 128 must match EPOCHS and BATCH_SIZE in train.py (this script avoids importing torch).
     debug = config["epochs"] != 30 or config["batch_size"] != 128 or any(
         config[k] for k in ("limit_train", "limit_retrieval", "limit_zeroshot"))
     # best comes first: its "loss" (mean training loss) must not replace the loss name.

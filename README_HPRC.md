@@ -1,6 +1,6 @@
 # Running the experiments on HPRC
 
-All training and evaluation for this project runs on **Grace** (TAMU HPRC). This
+All training and evaluation for this project runs on **FASTER** (TAMU HPRC). This
 guide says which runs exist, how long they take, and how to submit, watch and
 collect them. For what the code does, see [README.md](README.md).
 
@@ -8,11 +8,11 @@ collect them. For what the code does, see [README.md](README.md).
 
 | | |
 |---|---|
-| Runs in total | 47, one per line in `configs/experiments.txt` |
-| Finished | The 40 of rounds 1 to 4. Results in `results_table.md` and `results_table_full.md` |
-| Still to run | Round 5: 4 runs, plus 3 optional ones. See [Round 5](#round-5-independent-runs-for-averaging) |
+| Runs in total | 90: rounds 1-4 and the step-size run (41), then rounds 5-10 (49), all in `configs/experiments.txt` except the step-size run |
+| Finished | All 90. Rounds 1-4 in `results_table.md`; rounds 5-10 in `results/round5.md` and the report |
+| Still to run | None |
 | One run | 30 epochs of about 781 steps (100k pairs, batch 128), validation every 5 epochs |
-| Resources per run | 1 A100 GPU, 24 CPU cores, 180 GB memory |
+| Resources per run | 1 GPU (A100 for most runs, A40 for a few), 24 CPU cores, 180 GB memory |
 | Time limit per job | 4 hours. A run that is cut off continues where it stopped when resubmitted |
 
 | Round | Group | Runs | Status |
@@ -170,14 +170,35 @@ Runs still in progress appear with their best epoch so far, so check that every
 row of **Best / done** ends in `/ 30` before the table goes into the report. Then
 commit and push the tables, or copy them to your laptop.
 
-## 6. Pick and check the final model
+## 6. TDWA and the step-size run
 
-The final model is `best.pt` of the run with the highest **Average**. It is
-`isogclr_sgd_lr5e-2` (19.68; 19.58 with seed 1). No round-4 run scored higher:
-`isogclr_sgd_tauwarm` (19.63) and `sogclr_sgd_tau0.02` (19.58) tie with it. Before submitting it, evaluate it on its own. The
-first command should reproduce the numbers in its `log.jsonl`; the second shows
-how much ImageNet changes with CLIP normalisation, since the graders may
-preprocess differently:
+The submitted model is now `best_module_soup_v6.pt` (20.85; see
+[Rounds 6-10 and the final model](#rounds-6-10-and-the-final-model)). The earlier final
+model, kept as `best_soup.pt`, is a temperature-diverse weight average (TDWA)
+of three runs' `best.pt`, ⅓ each: `isogclr_sgd_lr5e-2` (19.68), `isogclr_sgd_tauwarm`
+(19.63) and `sogclr_sgd_tau0.02` (19.58). It scores **19.85**. Build and check it:
+
+```bash
+R=$SCRATCH/clip_project/runs
+python scripts/soup.py best_soup.pt \
+  $R/isogclr_sgd_lr5e-2/best.pt:1 $R/isogclr_sgd_tauwarm/best.pt:1 $R/sogclr_sgd_tau0.02/best.pt:1
+sha256sum best_soup.pt      # 45e034c2471285504bb23cad46e348630063971e22a3a3edcc779958e53cc36c
+sbatch slurm/eval.slurm best_soup.pt
+```
+
+The evaluation should print an average of 19.85; it did, twice. See the
+[README](README.md#final-model-best_module_soup_v6pt) for what TDWA is and how to load the file.
+
+After TDWA was fixed, one more run tested a three times larger
+temperature step. It is not in `configs/experiments.txt`; it was submitted by hand:
+
+```bash
+sbatch --job-name=isogclr_sgd_etatau3e-4 slurm/train.slurm isogclr_sgd_etatau3e-4 --loss isogclr --rho 2.0 --optimizer sgd --lr 5e-2 --eta_tau 3e-4
+```
+
+It reached 19.85 with final temperatures 0.033 / 0.032, a tie with TDWA.
+
+To evaluate any single run on its own, or with CLIP normalisation for ImageNet:
 
 ```bash
 sbatch slurm/eval.slurm $SCRATCH/clip_project/runs/<run>/best.pt
@@ -292,13 +313,46 @@ the two `_seed1` runs start from different heads and cannot be averaged with the
 Submit whichever file has the highest validation average, if it beats `best_soup.pt`
 (19.85). Fingerprint it (`sha256sum`) and back it up before the deadline.
 
+## Rounds 6-10 and the final model
+
+All finished. These runs used Grace (A100s), which shares `/scratch` with FASTER.
+`train.py` already contains the EMA (`--ema`, `--ema_start_epoch`), CyCLIP
+(`--cyclip_lambda`) and frozen-BatchNorm (`--freeze_bn`, `--freeze_stages`) options;
+`scripts/patch_ema.py` and `scripts/patch_freeze.py` are the patches that added them
+and do not need to be run again.
+
+```bash
+SBATCH_OPTS='--time=03:00:00 --gres=gpu:a100:1' bash slurm/submit.sh round10   # likewise round6 ... round9
+```
+
+| Round | What | Best |
+|---|---|---|
+| round6 | more data orders with gamma 1 → 0.4; temperature step 5e-4; AdamW with slowed backbone; no weight decay | 20.15 |
+| round7 | gamma floor 0.5; temperature step 4e-4 / 5e-4; replicas | 20.10 |
+| round8 | EMA of the weights (decay 0.9998 / 0.9999) | 20.21 (live weights) |
+| round9 | CyCLIP + temperature step; learning rates 4e-2 / 6e-2; crop-and-flip augmentation; gamma floor 0.3 | 20.54 |
+| round10 | CyCLIP + step 4e-4 replicas; frozen BatchNorm (collapses to ~14.5) | 20.65 |
+
+Soups (scores and ingredients are stored in each file under `merges/`):
+
+```bash
+M=$SCRATCH/clip_project/merges; R=$SCRATCH/clip_project/runs
+sbatch slurm/gpu_job.slurm scripts/greedy_soup.py $M/greedy_v5.pt <candidate best.pt files> --workers 16   # 20.78
+sbatch slurm/gpu_job.slurm scripts/module_soup.py $M/module_v6.pt $M/greedy_v5.pt <new runs> --workers 16  # 20.85
+sbatch slurm/gpu_job.slurm eval.py --checkpoint $SCRATCH/clip_project/final_model/best_module_soup_v6.pt --workers 16
+```
+
+`final_model/` (read-only, with `SHA256SUMS`) holds `best.pt`, `best_soup.pt`,
+`best_greedy_soup*.pt` and the submitted `best_module_soup_v6.pt`; a copy is in
+`~/clip_final_model/` on Grace.
+
 ## Where things are
 
 | Path | Contents |
 |---|---|
 | `$SCRATCH/clip_project/code` | This repository. Job logs go to `logs/` here |
 | `$SCRATCH/clip_project/archives` | Course data. Each job unpacks it onto the GPU node's local disk |
-| `$SCRATCH/clip_project/runs/<run>` | `config.json` (arguments), `log.jsonl` (one line per epoch), `best.pt` (best validation weights: the file to submit), `final.pt` (after epoch 30), `last.pt` (resume state, deleted when the run ends) |
+| `$SCRATCH/clip_project/runs/<run>` | `config.json` (arguments), `log.jsonl` (one line per epoch), `best.pt` (best validation weights; three of them are averaged into the submitted `best_soup.pt`), `final.pt` (after epoch 30), `last.pt` (resume state, deleted when the run ends) |
 
 ## Rules
 

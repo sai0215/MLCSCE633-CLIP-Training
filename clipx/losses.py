@@ -26,6 +26,7 @@ def _negative_diffs(sim):
 
 class CLIPLoss(nn.Module):
     def __init__(self, tau=0.01, learnable=False, tau_min=0.01):
+        # tau_min = 0.01 caps the logit scale 1/tau at 100, as in CLIP.
         super().__init__()
         log_tau = torch.tensor(math.log(tau))
         if learnable:
@@ -159,6 +160,9 @@ class ISogCLRLoss(SogCLRLoss):
     @torch.no_grad()
     def _update_tau(self, tau_buffer, momentum, idx, tau, log_u, weights, diffs):
         grad = log_u + self.rho - (weights * diffs / tau[:, None]).sum(dim=1)
+        # beta weights the NEW gradient (beta = 0.9 keeps 90% of it), the reverse of
+        # Adam's convention; beta = 1 disables smoothing. Each tau_i (and its momentum)
+        # only changes when sample i is in the batch, i.e. once per epoch.
         smoothed = (1 - self.beta) * momentum[idx] + self.beta * grad
         momentum[idx] = smoothed
         tau_buffer[idx] = (tau - self.eta * smoothed).clamp(self.tau_min, self.tau_max)

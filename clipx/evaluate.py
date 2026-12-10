@@ -22,7 +22,11 @@ def amp_context(device):
 
 
 def recall_at_k(sims, txt2img, ks=(1, 5, 10)):
-    """sims is [num_images, num_texts]. txt = image-to-text, img = text-to-image."""
+    """sims is [num_images, num_texts]; txt2img[t] is the image index of caption t.
+
+    txt_rK (image-to-text): for each image, is any of its captions in the top K texts.
+    img_rK (text-to-image): for each caption, is its image in the top K images.
+    """
     txt2img = torch.as_tensor(txt2img, device=sims.device)
     num_images, num_texts = sims.shape
     results = {}
@@ -72,6 +76,7 @@ def evaluate_zeroshot(model, tokenizer, dataset, device, batch_size=256, workers
         raise ValueError(f"expected {len(prompts['classes'])} class folders, found {len(dataset.classes)}")
     weights = class_embeddings(model, tokenizer, device, prompts["classes"], prompts["templates"])
     if limit and limit < len(dataset):
+        # Evenly strided subset for debugging; may hold slightly more than `limit` images.
         dataset = Subset(dataset, range(0, len(dataset), len(dataset) // limit))
     correct = {1: 0, 5: 0}
     total = 0

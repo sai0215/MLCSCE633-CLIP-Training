@@ -58,7 +58,7 @@ round3      isogclr_slowbackbone_seed1  --loss isogclr --rho 2.0 --lr 5e-4 --bac
 round3      sogclr_sgd_lr1e-1           --loss sogclr --optimizer sgd --lr 1e-1
 round3      sogclr_lion_lr1e-5          --loss sogclr --optimizer lion --lr 1e-5
 
-# Round 4: seven runs around the best model, isogclr_sgd_lr5e-2 (19.68).
+# round4: seven runs around the best model, isogclr_sgd_lr5e-2 (19.68).
 #   isogclr_sgd_dlr          stacks the third gain: our discriminative learning rates, with the same
 #                            multipliers as with AdamW (heads 2.5x, encoders 0.5x the base lr 5e-2),
 #                            so heads 1.25e-1 and encoders 2.5e-2

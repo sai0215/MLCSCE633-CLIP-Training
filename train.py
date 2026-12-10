@@ -157,6 +157,7 @@ class EpochSampler(Sampler):
 
 
 def save_atomic(obj, path):
+    """Write to a temp file then rename, so a job killed mid-save never leaves a corrupt checkpoint."""
     tmp = path.with_suffix(".tmp")
     torch.save(obj, tmp)
     os.replace(tmp, path)
