@@ -66,7 +66,7 @@ and evaluated like a single checkpoint. Ingredients were chosen on the validatio
 so the hidden test score will likely be somewhat lower.
 
 **Earlier models** (also kept, with checksums, in `final_model/` on HPRC):
-`best.pt` (best single run of the main study, 19.67), `best_soup.pt` (TDWA of three runs,
+`best.pt` (best single run of the main study, 19.68), `best_soup.pt` (TDWA of three runs,
 19.85), and greedy soups `best_greedy_soup*.pt` (20.47 to 20.78).
 
 ## Results
@@ -127,15 +127,13 @@ We worked on the project together and jointly conceived TDWA; each member led on
 | `configs/experiments.txt` | the list of runs |
 | `scripts/` | data download, weight prefetch, result tables, weight averaging: `soup.py` (TDWA), `greedy_soup.py`, `module_soup.py` (per-encoder greedy soup, final model), `model_stock.py`, `learned_soup.py`, `wise_blend.py` |
 | `tests/` | checks of the losses against the formulas |
-| `results_table*.md`, `results_table.tex` | validation results of all 41 runs |
+| `results_table*.md`, `results_table.tex` | validation results of the 41 runs of rounds 1-4 |
 | `report/` | the report (`report.pdf`) and its LaTeX source |
 | `presentation/` | the slides (`CLIP_presentation.pptx` and `.pdf`), built by `build_deck.js` with speaker notes from `notes.json` |
-| `README_HPRC.md` | the HPRC guide: every run, time estimates, troubleshooting, the final model |
 
 ## Running on HPRC
 
-For the full list of runs, with time estimates and troubleshooting, follow
-[README_HPRC.md](README_HPRC.md). The steps below are the original first-time setup.
+The steps below are the first-time setup.
 
 The scripts target **FASTER** (`gpu` partition; A100 for most of our runs, A40 for a few) and use ModuLair, following
 HPRC's Spring 2026
@@ -249,8 +247,8 @@ rsync -av --include '*/' --include 'log.jsonl' --include 'config.json' --exclude
    temperatures are limited by their step size.
 10. **round5**: runs that share the starting weights (`--seed 42`) but see the data in a
    different order (`--data_seed`), to be averaged; two of them use FastCLIP's gamma
-   schedule. How to merge and evaluate them is in
-   [README_HPRC.md](README_HPRC.md#round-5-independent-runs-for-averaging).
+   schedule. Merge and evaluate them with `scripts/soup.py`, `scripts/model_stock.py` and
+   `scripts/greedy_soup.py`.
 11. **rounds 6-10**: the improved recipe (gamma schedule to 0.4, temperature step 4e-4,
    CyCLIP with lambda 0.01), more data orders, EMA and frozen-BatchNorm tests; then the
    greedy soups (`scripts/greedy_soup.py`) and the per-encoder greedy soup
