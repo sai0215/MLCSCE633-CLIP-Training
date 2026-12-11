@@ -91,7 +91,7 @@ small (19.85), because those runs saw the same batches in the same order. We the
 give every new run its own data order while keeping the shared initialization, and
 combine such runs with a greedy soup in which the image encoder and the text encoder
 choose their ingredients separately. Our final model, a per-encoder greedy soup of 11
-SGD runs (8 on the image side, 11 on the text side), is one ordinary checkpoint and
+SGD runs in total (8 on the image side, 11 on the text side), is one ordinary checkpoint and
 reaches a validation average of 20.85 (I2T R@1 19.18, T2I R@1 12.79, ImageNet top-1
 30.58), 4.30 points (26\%) above the course SogCLR baseline of 16.55.
 \end{abstract}
@@ -337,8 +337,8 @@ explains why its gain was small and how we went further.
 \label{sec:recipe-method}
 
 After the first 41 runs we improved the training recipe of the best single model
-(iSogCLR, SGD at $5\times10^{-2}$, $\rho = 2$) with three changes, each tested on top of
-the previous one.
+(iSogCLR, SGD at $5\times10^{-2}$, $\rho = 2$, and the $3\times$ temperature step
+$\eta = 3\times10^{-4}$) with three changes, each tested on top of the previous one.
 
 \paragraph{Decaying $\gamma$ (FastCLIP).} SogCLR's $\gamma$ sets how strongly each
 sample's moving average $u_i$ follows the current batch. Following
@@ -424,7 +424,7 @@ the \emph{average}, is the mean of I2T R@1, T2I R@1 and ImageNet top-1 accuracy.
 (an A100 for most runs, an A40 for a few), with bfloat16 mixed precision. In the first 41
 runs we evaluate after epochs 5, 10, \ldots, 30 and keep the checkpoint with the highest
 validation average; tables report that checkpoint and its epoch. Almost all of these runs
-were best at epoch 30 (the exceptions are DCL, SigLIP and one diverging Lion run), so the
+were best at epoch 30 (the exceptions are DCL, SigLIP, and the two Lion runs at $5\times10^{-5}$, which peaks at epoch 5, and at $10^{-4}$, which diverges), so the
 later runs evaluate only the final epoch.
 
 \paragraph{Run-to-run noise.} We repeated four configurations with a second seed: the
@@ -553,7 +553,7 @@ trained SogCLR with fixed temperatures of 0.02, 0.025, 0.03 and 0.05 with AdamW
     \midrule
     iSogCLR                   & AdamW & 0.01  & 0.026 & 14.36 & 10.62 & 28.65 & 17.88 \\
     \quad second seed         & AdamW & 0.01  & 0.026 & 13.98 & 10.38 & 28.68 & 17.68 \\
-    iSogCLR, warm start       & AdamW & 0.025 & 0.039 & 14.10 & 10.54 & 28.81 & 17.81 \\
+    iSogCLR, warm start       & AdamW & 0.025 & 0.039 & 14.10 & 10.54 & 28.81 & 17.82 \\
     \bottomrule
   \end{tabular}
 \end{table}
@@ -593,7 +593,7 @@ recall, the same pattern as with AdamW and again within that metric's noise.
     AdamW & $2\times10^{-4}$ & 0.02 (dec.)       & 13.86 & 10.85 & 26.38 & 17.03 \\
     RAdam & $2\times10^{-4}$ & 0.02 (dec.)       & 14.60 & 10.62 & 26.01 & 17.08 \\
     Adam  & $2\times10^{-4}$ & 0.02 (L2)         & 0.30  & 0.29  & 0.55  & 0.38 \\
-    Adam  & $2\times10^{-4}$ & $10^{-4}$ (L2)    & 6.70  & 5.23  & 8.27  & 6.74 \\
+    Adam  & $2\times10^{-4}$ & $10^{-4}$ (L2)    & 6.70  & 5.23  & 8.27  & 6.73 \\
     \midrule
     Lion  & $5\times10^{-6}$ & 0.1 (dec.)        & 13.64 & 9.96  & 26.38 & 16.66 \\
     Lion  & $10^{-5}$        & 0.1 (dec.)        & 13.30 & 10.24 & 26.14 & 16.56 \\
@@ -714,6 +714,8 @@ effects.
     iSogCLR + DLR              & 15.26 & 35.16 & 47.90 & 11.29 & 27.97 & 38.55 & 30.03 & 50.36 & 18.86 \\
     \quad second seed          & 16.32 & 36.68 & 48.70 & 11.26 & 28.27 & 39.14 & 30.19 & 49.62 & 19.26 \\
     iSogCLR + SGD, warm start  & 16.76 & 38.44 & 50.40 & 11.82 & 28.87 & 39.44 & 30.32 & 50.93 & 19.63 \\
+    iSogCLR + SGD + DLR        & 16.98 & 39.18 & 51.10 & 10.88 & 27.74 & 38.28 & 28.98 & 49.88 & 18.95 \\
+    \quad with warm start (ep.~25) & 16.68 & 38.38 & 50.90 & 11.28 & 28.14 & 38.83 & 29.36 & 50.26 & 19.11 \\
     iSogCLR + SGD, $3\times$ step $\eta$ & 17.52 & 39.30 & 50.12 & 11.89 & 28.55 & 39.29 & 30.13 & 50.89 & 19.85 \\
     iSogCLR + SGD             & 17.92 & 39.50 & 50.72 & 11.53 & 28.40 & 38.83 & 29.60 & 49.96 & 19.68 \\
     \quad second seed          & 18.06 & 38.94 & 50.74 & 11.47 & 28.26 & 38.79 & 29.20 & 49.17 & 19.58 \\
@@ -746,21 +748,20 @@ the averaged model from 20.47 to 20.78 and, with per-encoder selection, to 20.85
 (Section~\ref{sec:soups}).
 
 The best AdamW model, iSogCLR with discriminative learning rates (18.86 and 19.26 over
-two seeds), leads the best SGD model by 0.4--1.0 points on ImageNet but trails by 1.6--2.8
-on image-to-text retrieval, and by 0.57 on average.
+two seeds), leads iSogCLR with SGD (19.68 and 19.58, two seeds) by 0.4--1.0 points on ImageNet but
+trails it by 1.6--2.8 on image-to-text retrieval, and by 0.57 on average.
 
 \paragraph{DLR does not combine with SGD.} Adding discriminative learning rates to
 iSogCLR with SGD lowers the average from 19.63 (mean of two seeds) to 18.95, and to 19.11
-with the warm start. One possible reason, untested, is that AdamW moves every weight by
-about the learning rate whatever its gradient, so the pretrained encoders change as fast
-as the new heads, while SGD's steps scale with the gradient. We tried only one ratio with
-SGD, so the head learning rate may also simply be too high.
+with the warm start (Table~\ref{tab:final}). A possible, untested reason is that AdamW
+moves every weight by about the learning rate whatever its gradient, while SGD's steps
+already scale with the gradient. We tried only one ratio with SGD.
 
 \subsection{Temperature warm start}
 \label{sec:warm}
 
 Table~\ref{tab:temp} reports the warm start. On the average it is a tie: with SGD it
-scores 19.63, exactly the mean of the two cold-start seeds, and with AdamW 17.81,
+scores 19.63, exactly the mean of the two cold-start seeds, and with AdamW 17.82,
 against 17.88 and 17.68. It does shift the balance between the metrics. With SGD, the
 warm-started model has the highest ImageNet top-1 (30.32) of the first 41 runs and the
 second-highest text-to-image R@1 (11.82), but 1.2--1.3 points lower image-to-text R@1. A higher fixed temperature
@@ -807,7 +808,7 @@ hot costs image-to-text recall that a gradual rise keeps.
 \begin{table}[t]
   \caption{Temperature-diverse weight averaging (Eq.~\ref{eq:tdwa}) of three SGD runs
   that share the seed. The ingredients are the checkpoints each run saved as its best
-  (epoch 30), with their training-time scores; evaluated on its own, A scores 19.67.
+  (epoch 30), with their training-time scores; evaluated on its own, A scores 19.68.
   Every blend we evaluated is listed. Validation metrics (\%).}
   \label{tab:tdwa}
   \centering
@@ -850,8 +851,9 @@ temperature of 0.02 is the level A ends at.
 \begin{table}[t]
   \caption{Improving the recipe of the best single model, step by step. All runs train
   iSogCLR with SGD at $5\times10^{-2}$, each with its own data seed. ``Mean'' is over the
-  $n$ runs of a setting; ``range'' gives the lowest and highest. Validation averages
-  (\%).}
+  $n$ runs of a setting; ``range'' gives the lowest and highest. The starting point repeats
+  the $3\times$ step run of Table~\ref{tab:temp} (19.85, original data order) with two new
+  data orders; all three average 19.74. Validation averages (\%).}
   \label{tab:recipe}
   \centering
   \small
@@ -882,8 +884,9 @@ ablations: the nine runs with $\gamma \to 0.4$ span 19.95--20.21, a spread of 0.
 we read mean differences of about 0.1 between settings with several runs as real but
 small.
 
-\paragraph{Decaying $\gamma$.} Every schedule beats the fixed $\gamma = 0.8$ (19.68), and
-$\gamma \to 0.4$ is best, at 20.04 over nine runs (+0.36). The gain is retrieval:
+\paragraph{Decaying $\gamma$.} Every schedule beats the fixed $\gamma = 0.8$ (19.68 on new
+data orders; 19.74 including the 19.85 run), and $\gamma \to 0.4$ is best, at 20.04 over
+nine runs (+0.36, or +0.30 against all three). The gain is retrieval:
 image-to-text R@1 rises from about 17.3 to about 18.2 and text-to-image from about 11.9 to
 12.2, while ImageNet stays near 29.8. This matches the ablation of Table~\ref{tab:ablations},
 where a larger fixed $\gamma$ helped: early in training the encoders change quickly and
@@ -902,7 +905,7 @@ CyCLIP gives only 19.82. A tuned schedule and temperature appear to be needed be
 consistency terms pay off.
 
 \paragraph{Other settings.} With $\gamma \to 0.4$ and $\eta = 3\times10^{-4}$, learning
-rates of $4\times10^{-2}$ and $6\times10^{-2}$ score 19.92 and 20.16, within the range of
+rates of $4\times10^{-2}$ and $6\times10^{-2}$ score 19.92 and 20.16, close to the 19.95--20.21 range of
 $5\times10^{-2}$; crop-and-flip augmentation alone scores 20.08, again within range; and
 removing weight decay costs about 0.5 (19.51). Giving the image encoder 0.2 times the
 learning rate costs 0.6 (19.05), in line with Section~\ref{sec:final}. AdamW with a
@@ -939,7 +942,7 @@ slowed backbone ($0.05\times$) reaches the highest ImageNet of any run (30.94) b
   \end{tabular}
 \end{table}
 
-Table~\ref{tab:soups} traces the averaged model. Two results stand out.
+Table~\ref{tab:soups} traces the averaged model. Three results stand out.
 
 \paragraph{Data diversity matters more than temperature diversity.} TDWA of three runs
 with the same data order gains 0.17 over its best ingredient. The first greedy soup that
@@ -953,7 +956,7 @@ than the best runs of one.
 
 \paragraph{Greedy beats uniform.} A uniform average of all seven first data-seed runs
 scores only 19.79, barely above their mean (19.75), because one of them was weak (19.05);
-Model Stock weighting of the same seven gives 19.77. The greedy rule
+Model Stock~\citep{jang2024modelstock}, which weights the average by how much the runs agree, gives 19.77 on the same seven. The greedy rule
 leaves weak runs out, which matters when the candidates are not all good.
 
 \begin{table}[t]
@@ -985,7 +988,7 @@ leaves weak runs out, which matters when the candidates are not all good.
 
 \paragraph{Per-encoder selection.} Table~\ref{tab:module} lists every step. We offered
 the five runs of our best recipe, the strongest single runs we have. None of them helped
-the image side, but three of the five helped the text side, and the soup rose from 20.78
+the image side, but three of the five were kept on the text side, and the soup rose from 20.78
 to 20.85. The gain comes from image-to-text retrieval (19.02 to 19.18),
 the metric CyCLIP's symmetry term targets, while ImageNet, which depends mostly on the
 image encoder, barely moves. Adding a run's image side lowered the average every time,
@@ -998,15 +1001,13 @@ greedy soup.
 
 \paragraph{Exponential moving average.} An EMA of the weights (decay 0.9998 or 0.9999)
 was worse than the live weights in four of six runs and better in two, by $-0.38$ to
-$+0.13$ (mean $-0.14$). With a cosine schedule that ends at $0.005\times$ the learning
-rate, the final weights are already an average over the last epochs.
+$+0.13$ (mean $-0.14$): the cosine schedule already ends at $0.005\times$ the learning
+rate.
 
 \paragraph{Blending towards the pretrained weights.} WiSE-FT-style
 interpolation~\citep{wortsman2022wiseft} of the image encoder towards its pretrained
 weights, with 0.97, 0.95, 0.9 and 0.8 of the fine-tuned weights, and of both encoders at
 0.9, never beat the soup it started from (20.47): 20.47, 20.40, 20.44, 20.27 and 20.34.
-Unlike zero-shot CLIP, our pretrained encoders were never trained jointly, so the
-pretrained end of the line is not a good image--text model.
 
 \paragraph{Mixing optimizers.} Runs trained with AdamW and SGD do not average: they move
 the pretrained weights in different directions and by different amounts, and mixing them
@@ -1015,7 +1016,7 @@ reaches 20.33) but stay below the SGD soups.
 
 \paragraph{Learned soup weights.} Optimizing the mixing weights on validation data gave
 20.74 against 20.71 for the uniform greedy soup with the same six ingredients, within
-noise, at the price of six more parameters chosen on the validation set.
+noise.
 
 \paragraph{Freezing BatchNorm.} To protect ImageNet accuracy we kept the image encoder's
 BatchNorm statistics at their pretrained ImageNet values (two runs) and, in two more runs,
@@ -1035,10 +1036,8 @@ estimate of test performance. This applies most to the greedy soups, whose ingre
 were chosen one by one by their validation score, and to the per-encoder step, whose gain
 (0.07) is below our noise threshold. The hidden test sets are different subsets of COCO
 and ImageNet, and we expect the final model to score somewhat lower there. The final
-model combines the training of 11 runs of 30 epochs each; the instructor approved
-submitting an averaged model as long as it loads and evaluates like a single checkpoint,
-which it does. Learned temperatures are reported as the mean over the last batch of
-training rather than over all 100k samples. Finally, the SogCLR baseline and our best
+model combines 11 runs of 30 epochs each, which the instructor approved. Learned
+temperatures are means over the last training batch. Finally, the SogCLR baseline and our best
 single model still gained 0.26 and 0.20 points over their last five epochs, so both would
 likely improve with more epochs than the course allows.
 
@@ -1063,8 +1062,12 @@ averaging far more effective: a greedy soup of eight such runs gains 0.45 over i
 ingredient. Letting the image and text encoders choose their ingredients separately adds
 a further, small gain, because runs that help one tower can be used without harming the
 other. Our final model, a per-encoder greedy soup of 11 SGD runs, is one ordinary
-checkpoint with a validation average of 20.85, against the course baseline's 16.55, and
+checkpoint with a validation average of \textbf{20.85}, against the course baseline's 16.55, and
 improves all three metrics over it.
+
+\section*{Code}
+The code, training configurations and logs are available at
+\url{https://github.com/sai0215/MLCSCE633-CLIP-Training}.
 
 \section*{Team member contributions}
 
@@ -1082,7 +1085,7 @@ We worked on the project together, and each member led one of its three parts.
         experimental study: ran and evaluated most of our training runs on TAMU's HPRC FASTER cluster, including the learning-rate sweeps for SGD and Lion, the
         ablations of $\tau$, $\gamma$, $\rho$ and augmentation, and the second seeds that
         set our noise threshold; identified and analyzed the temperature, weight-decay,
-        learning-rate and learning-curve findings; tested discriminative learning
+        learning-rate findings; tested discriminative learning
         rates; and, for TDWA, ran and evaluated every blend. In the final stage he ran the
         recipe experiments on the Grace cluster (decaying $\gamma$, temperature step,
         CyCLIP, learning rates, EMA and frozen BatchNorm), introduced the separate data
